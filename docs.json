@@ -1,0 +1,222 @@
+{
+  "$schema": "https://mintlify.com/docs.json",
+  "name": "Deepest",
+  "theme": "mint",
+  "colors": {
+    "primary": "#262626",
+    "light": "#E5E5E5",
+    "dark": "#171717"
+  },
+  "favicon": "/favicon.svg",
+  "navigation": {
+    "tabs": [
+      {
+        "tab": "Guides",
+        "groups": [
+          {
+            "group": "Get started",
+            "pages": [
+              "index",
+              "quickstart",
+              "concepts/choose-a-machine",
+              "for-agents"
+            ]
+          },
+          {
+            "group": "Account and access",
+            "pages": [
+              "concepts/account-resources",
+              "account/access-and-retention",
+              "account/agent-keys"
+            ]
+          },
+          {
+            "group": "Manage Computers",
+            "pages": [
+              "computers/lifecycle",
+              "computers/resize",
+              "computers/snapshots-and-restore",
+              "computers/clone",
+              "computers/storage-reclaim"
+            ]
+          },
+          {
+            "group": "Run temporary tasks",
+            "pages": [
+              "sandboxes/overview",
+              "sandboxes/lifecycle"
+            ]
+          },
+          {
+            "group": "Connect and move work",
+            "pages": [
+              "connect/ssh",
+              "connect/vscode",
+              "connect/sftp",
+              "connect/port-forwarding",
+              "connect/commands"
+            ]
+          },
+          {
+            "group": "Prepare development environment",
+            "pages": [
+              "environment/developer-image",
+              "environment/git-and-github",
+              "environment/docker-and-dev-containers",
+              "environment/agent-tools"
+            ]
+          },
+          {
+            "group": "Desktop and human assistance",
+            "pages": [
+              "desktop/overview",
+              "desktop/human-assistance"
+            ]
+          },
+          {
+            "group": "Preview, sharing, and network",
+            "pages": [
+              "network/private-preview",
+              "network/share",
+              "network/outbound-and-bandwidth"
+            ]
+          },
+          {
+            "group": "Protect access and secrets",
+            "pages": [
+              "security/isolation-and-credentials",
+              "security/vault"
+            ]
+          },
+          {
+            "group": "Build with API and SDK",
+            "pages": [
+              "api-and-sdk/overview",
+              "api-and-sdk/authentication",
+              "api-and-sdk/typescript",
+              "api-and-sdk/errors",
+              "api-and-sdk/reliability"
+            ]
+          },
+          {
+            "group": "Troubleshoot",
+            "pages": [
+              "help/troubleshooting"
+            ]
+          }
+        ]
+      },
+      {
+        "tab": "API Reference",
+        "groups": [
+          {
+            "group": "Overview",
+            "pages": [
+              "api-reference"
+            ]
+          },
+          {
+            "group": "Endpoints",
+            "openapi": {
+              "source": "openapi.json",
+              "directory": "api-reference"
+            }
+          }
+        ]
+      }
+    ]
+  },
+  "contextual": {
+    "options": [
+      "copy",
+      "view"
+    ]
+  },
+  "api": {
+    "playground": {
+      "display": "simple"
+    }
+  },
+  "redirects": [
+    {
+      "source": "/machines/choose",
+      "destination": "/concepts/choose-a-machine",
+      "permanent": true
+    },
+    {
+      "source": "/machines/computers",
+      "destination": "/computers/lifecycle",
+      "permanent": true
+    },
+    {
+      "source": "/machines/sandboxes",
+      "destination": "/sandboxes/overview",
+      "permanent": true
+    },
+    {
+      "source": "/machines/lifecycle",
+      "destination": "/computers/lifecycle",
+      "permanent": true
+    },
+    {
+      "source": "/connect/desktop",
+      "destination": "/desktop/overview",
+      "permanent": true
+    },
+    {
+      "source": "/connect/developer-tools",
+      "destination": "/environment/developer-image",
+      "permanent": true
+    },
+    {
+      "source": "/network/bandwidth",
+      "destination": "/network/outbound-and-bandwidth",
+      "permanent": true
+    },
+    {
+      "source": "/account/authentication",
+      "destination": "/account/agent-keys",
+      "permanent": true
+    },
+    {
+      "source": "/account/resources",
+      "destination": "/concepts/account-resources",
+      "permanent": true
+    },
+    {
+      "source": "/account/vault",
+      "destination": "/security/vault",
+      "permanent": true
+    },
+    {
+      "source": "/reference/api-basics",
+      "destination": "/api-and-sdk/overview",
+      "permanent": true
+    },
+    {
+      "source": "/reference/typescript",
+      "destination": "/api-and-sdk/typescript",
+      "permanent": true
+    },
+    {
+      "source": "/reference/errors",
+      "destination": "/api-and-sdk/errors",
+      "permanent": true
+    },
+    {
+      "source": "/reference/api-reference",
+      "destination": "/api-reference",
+      "permanent": true
+    },
+    {
+      "source": "/api-reference/ensure-the-official-guest-desktop-stack",
+      "destination": "/api-reference/ensure-the-desktop-is-ready",
+      "permanent": true
+    },
+    {
+      "source": "/api-reference/open-the-same-authorized-novnc-desktop",
+      "destination": "/api-reference/open-the-same-authorized-desktop",
+      "permanent": true
+    }
+  ]
+}

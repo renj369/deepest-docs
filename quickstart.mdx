@@ -1,0 +1,125 @@
+---
+title: "Get your first working Linux Computer"
+sidebarTitle: "Quickstart"
+description: "Create a Computer, connect with standard SSH, and run a small Python and Git workflow on the cloud machine."
+keywords: ["Deepest quickstart", "create Computer", "SSH", "Linux", "Python", "Git"]
+---
+
+This guide takes you from the Console to a working Linux shell on a persistent Computer. You will run a small Python program and inspect it with Git. You do not need an Agent API Key for this human path.
+
+If a program will operate the account, use the [Agent/API alternative](/for-agents). Both paths use the same Computers, account resources and lifecycle.
+
+## Before you begin
+
+You need the configured Deepest Console address, an active account entitlement, a local terminal with OpenSSH, and an SSH key whose private part remains on your computer. In the current Beta flow, sign in and redeem the invitation assigned to you if the Console asks you to activate. Signing in alone does not grant Memory or Storage.
+
+## 1. Create a Computer
+
+On Home, choose **Set up manually**. In **Create your first Computer**, use the recommended **Memory** or **Customize memory**, then select **Create Computer**. You can also open **Machines → Create Machine**, select **Computer** and **Memory**, and choose **Create and start**. Review the **Account resource pool** before submitting.
+
+The first-Computer recommendation is a starting point when available. Choose a size suitable for the work and within current available Memory; the server makes the final admission decision. This small exercise does not require a desktop or a Coding Agent installation. Creation selects Memory; it does not buy a separate CPU or disk allocation for that Computer.
+
+Wait until the original Computer shows `running`. Record its stable Computer ID. If creation is uncertain, use the existing result/query path and Machines list; do not repeatedly create replacements. See [recovering uncertain requests](/api-and-sdk/reliability).
+
+**Expected result:** one Computer appears in the account, with a stable ID, configured Memory and running state. The Account pool now reflects its running Memory.
+
+## 2. Authorize your SSH public key
+
+On your local computer, check whether you already have a suitable key. If you need a separate one, select an unused filename and run:
+
+```sh
+ssh-keygen -t ed25519 -f "$HOME/.ssh/deepest_quickstart" -C "Deepest quickstart"
+```
+
+Follow the passphrase prompts. If that filename already exists, use another filename; do not overwrite an existing private key. The private file is `deepest_quickstart`; the public file ends in `.pub`.
+
+Display only the public part:
+
+```sh
+cat "$HOME/.ssh/deepest_quickstart.pub"
+```
+
+In the selected Computer, open **Connect → Add public key**. Paste the entire public line into **Public key** and choose **Save key**. It normally starts with `ssh-ed25519`. Never paste a file containing `PRIVATE KEY` into Deepest.
+
+**Expected result:** the key appears in that Computer's authorized-key list. Authorization is scoped to that Computer; adding it does not grant access to every Machine in the account.
+
+## 3. Connect from your local terminal
+
+Choose **Get SSH command** in **Connect**, then use **Copy** under **Run in your local shell**. The endpoint supplies the user, host and port; use those actual values.
+
+For the key created above, the full command is:
+
+```sh
+ssh -i "$HOME/.ssh/deepest_quickstart" \
+  -p <SSH_PORT> <SSH_USER>@<SSH_HOST>
+```
+
+Replace `<SSH_PORT>`, `<SSH_USER>` and `<SSH_HOST>` with the returned endpoint values. Do not assume port 22 or a particular username. If you use a standard default SSH identity, the Console's copied command may already be sufficient.
+
+A first connection can ask you to trust the server Host Key. Confirm that you are connecting to the endpoint obtained from your signed-in Computer. The public endpoint response does not supply an independent fingerprint attestation. If your workflow requires out-of-band verification, obtain a trusted fingerprint through your operator/support channel before accepting it. Do not disable Host Key checking to suppress a warning.
+
+An unexpected changed-key warning on a previously known endpoint needs investigation. Re-read the endpoint for the original Computer, then follow [SSH Host Key troubleshooting](/connect/ssh). Stop/Start of the same Computer is not a reason to blindly discard its known identity.
+
+## 4. Confirm that you are on the cloud Computer
+
+Run these commands in the newly connected SSH session:
+
+```sh
+uname -s
+pwd
+python3 --version
+git --version
+```
+
+Expect `Linux` from the first command and version information from Python and Git. The versions depend on the deployed Developer Image; do not compare against an invented fixed patch version. You are now executing inside the selected Computer, not in your local terminal's filesystem.
+
+If SSH works but a base tool is missing, stop this exercise and check [the Developer Image](/environment/developer-image). Do not assume that a custom or historical image has the current base tools.
+
+## 5. Run a real development task
+
+Create a fresh temporary working directory inside your Computer so you do not overwrite an existing project:
+
+```sh
+workdir="$(mktemp -d "$HOME/deepest-quickstart.XXXXXX")"
+cd "$workdir"
+git init --quiet
+cat > total.py <<'PY'
+values = [2, 3, 5, 7]
+print(f"Total: {sum(values)}")
+PY
+python3 total.py
+git add total.py
+git diff --cached --stat
+pwd
+```
+
+**Expected result:**
+
+- Python prints `Total: 17`.
+- Git reports the newly staged `total.py`.
+- `pwd` prints the new directory inside your cloud Computer.
+
+You have now created files, run a program and used Git on a real Linux workspace. This exercise does not require a GitHub login, Git author configuration, public network publication or a paid model account.
+
+The directory is yours to keep. To use a real repository next, follow [Git and GitHub](/environment/git-and-github). To copy this file to your laptop, use [SFTP](/connect/sftp).
+
+## 6. Finish deliberately
+
+Run `exit` to leave SSH. Disconnecting SSH does not itself stop the Computer.
+
+If no work or service needs to remain running, explicitly Stop this Computer from the Console after confirming you are selecting the same ID. Stop ends its processes and releases running Memory; its disk and the exercise directory remain. Start later boots the same ID from that disk. There is no need to stop and restart just to complete this quickstart.
+
+Leave it running when you intend to continue immediately or need its services to run. It continues using account resources. Use Delete only when you want to permanently remove the selected Computer and its associated assets; Delete is not the normal “finish work” button.
+
+## If something fails
+
+| Symptom | Check next |
+|---|---|
+| Signed in but cannot create | [Access and entitlement](/account/access-and-retention), then current Resources |
+| Creation reports a Memory or Storage limit | [Account pool decisions](/concepts/account-resources); do not reduce a running workload blindly |
+| SSH endpoint cannot be obtained | Computer must be running, entitlement active, and at least one public key authorized |
+| `Permission denied (publickey)` | Match the private key used by `-i` to the public key on this exact Computer |
+| Connection times out after a control-service reconnect | Obtain a current endpoint for the same Computer; do not create a replacement |
+| Result is `UNKNOWN` | Query the original object and preserve the original request intent before writing again |
+
+Continue with [VS Code Remote SSH](/connect/vscode), [Docker and Dev Containers](/environment/docker-and-dev-containers), [Private Preview](/network/private-preview), or [Coding Agent tools](/environment/agent-tools). For the exact API behind the Console, see [API Reference](/api-reference).

@@ -1,0 +1,118 @@
+---
+title: "Account access, invitations, and retention"
+description: "Understand sign-in, Beta activation, current entitlement, expiry, and how to return to the original Computer during retention."
+keywords: ["Deepest sign in", "invite", "Beta access", "entitlement", "retention", "30 days", "account expiry"]
+---
+
+Signing in identifies you and opens your Deepest Account. **An active entitlement is what permits computing work.** An invitation or an assigned Beta grant can activate that entitlement without changing your Account or existing Computer IDs.
+
+Beta access is invitation-based. Use the invitation flow below to activate account eligibility. Example resource sizes are not price offers. Read the account's actual Resources response for its effective entitlement.
+
+## Sign in and activate
+
+Use the configured control-origin Console address supplied for your access. Choose an enabled sign-in method. The deployed login page determines the available methods; do not assume that every identity-provider feature is enabled.
+
+If the Console shows **Activate your account**, enter the **Invite code** and choose **Activate account**. For retained assets, the **Invite code** entry opens **Redeem invite**; enter the code and choose **Redeem**. Submit once and wait for a definite result. Waitlist registration or approval by itself is not evidence that the account has running resources; the entitlement reported by Resources is the usable result.
+
+An invitation applies to the signed-in Account. Check that you are using the intended identity before redeeming. Keep the code out of URLs, screenshots, logs and public messages.
+
+**Expected result:** Resources reports `entitlement.status: "active"`, current Memory, CPU, Storage and Sandbox eligibility, and an expiry when the grant is time-limited. You can then create or start a Machine if it fits the account and platform capacity.
+
+Invitation redemption does not combine a new grant with an already active entitlement. The service returns `RESOURCE_CONFLICT`; it does not add the two grants together.
+
+## Observe eligibility from a program
+
+Use an Agent Key for observation or a current Human session for the Console. This read-only example uses a trusted caller with the [SDK installed](/api-and-sdk/typescript):
+
+```js
+import { Deepest } from "@deepest/sdk";
+
+const { DEEPEST_API_URL, DEEPEST_API_KEY } = process.env;
+if (!DEEPEST_API_URL || !DEEPEST_API_KEY) {
+  throw new Error("Set the configured control URL and securely supplied key.");
+}
+const deepest = new Deepest({
+  baseUrl: DEEPEST_API_URL,
+  apiKey: DEEPEST_API_KEY,
+});
+const reply = await deepest.resources.get();
+if (!reply.ok) {
+  throw new Error(JSON.stringify({
+    code: reply.error.code, retry: reply.retry, resource_id: reply.resource_id,
+  }));
+}
+const eligibility = reply.result.entitlement;
+console.log("Status:", eligibility.status);
+for (const key of ["expires_at", "retention_deadline"]) {
+  if (eligibility[key] !== undefined) {
+    console.log(key, new Date(eligibility[key]).toISOString());
+  }
+}
+```
+
+The timestamps are Unix milliseconds, not seconds. An omitted expiry is not the same as zero. Do not derive eligibility from a Machine's running state or a remembered grant size.
+
+## The three public states
+
+| State | What it means for work | Next action |
+|---|---|---|
+| `active` | Work can be admitted within current resources and platform capacity | Check workload needs and any expiry before starting |
+| `none` | No active computing entitlement | Follow the current activation/support path; do not repeatedly Start |
+| `retention` | Entitlement has expired and retained Computer assets or cleanup remain | Check the returned deadline and restore eligibility in time |
+
+The expiry is absolute. New access can be refused immediately when it passes even if physical stopping is still being completed and a Machine still appears running. New Exec, SSH, Preview, Viewer and Share access can therefore fail with `ENTITLEMENT_REQUIRED` or the runtime entry's corresponding access response.
+
+## Return to your original Computer
+
+After eligibility expires, Computer disks enter the 30-day retention policy. The returned `retention_deadline` is the date to use. Retention means the disk is not immediately removed because eligibility ended; it does not provide free running compute or guaranteed offline export.
+
+To resume during retention:
+
+1. Sign in to the same Account and confirm the original Computer is still present.
+2. Restore active entitlement through the currently available invitation or support process.
+3. Read Resources again. Restoration changes eligibility; it does not automatically start a Machine.
+4. Explicitly Start the original Computer ID, within current Memory and capacity.
+5. Reconnect using its current access endpoint and verify the original files.
+
+The Computer is not reinstalled or replaced merely because the source of its entitlement changes. Start is still a cold boot from disk, not a restoration of RAM or old network connections.
+
+After the retention deadline, assets are eligible for deletion. Do not treat a delayed cleanup or a lingering `retention` status as an extension. Once the original disk has been deleted, later activation cannot recover it by reusing the old ID.
+
+A Sandbox retains its independent 24-hour hard expiry. Account retention does not turn a Sandbox into a 30-day workspace.
+
+## Human redemption and Agent behavior
+
+Only a current Human session can call `invites.redeem({ code })`. An Agent Key can read Resources but cannot redeem codes, issue invitations, buy a plan or change entitlement.
+
+For an application already using the configured Human sign-in session, redemption is:
+
+```js
+// clerk and controlApiUrl come from the already initialized signed-in application.
+import { Deepest } from "@deepest/sdk";
+const human = new Deepest({
+  baseUrl: controlApiUrl,
+  getSessionToken: async () => (await clerk.session?.getToken()) ?? null,
+});
+const reply = await human.invites.redeem({ code: enteredInviteCode });
+if (!reply.ok) {
+  // UNKNOWN means observe human.resources.get() before resubmitting.
+  showRedemptionFailure(reply);
+} else {
+  showEntitlement(reply.result);
+}
+```
+
+The UI functions and entered code belong to the application. Never log the code. The success response confirms entitlement, not that a Computer has been created.
+
+## Resolve activation problems
+
+| Response | Meaning and recovery |
+|---|---|
+| `UNAUTHORIZED` | Refresh the intended Human session; an Agent Key cannot redeem |
+| `INVITE_UNAVAILABLE` | Invalid, revoked, exhausted and already-used codes deliberately share a result; contact the issuer rather than guessing which |
+| `RESOURCE_CONFLICT` | The account already has active entitlement; invitation redemption does not stack grants. |
+| `ENTITLEMENT_PENDING` | Prior expiry/cleanup has not settled; the invitation was not consumed by this refusal. Re-read Resources before another explicit attempt |
+| `UNKNOWN / query-first` | Read Resources first. If it is active, do not redeem again; if still uncertain preserve the original request and investigate |
+| Active but Create/Start refused | Check Memory, Storage and platform capacity separately; sign-in does not reserve resources |
+
+Continue with [the Account resource pool](/concepts/account-resources), [Agent Keys](/account/agent-keys) or [the Computer quickstart](/quickstart).

@@ -1,0 +1,114 @@
+---
+title: "Create and revoke Agent API Keys"
+description: "Give a trusted program account access, securely retain a key shown once, and replace or revoke it without changing your Machines."
+keywords: ["Deepest API key", "Agent Key", "account-wide credential", "create key", "revoke key", "key rotation"]
+---
+
+An Agent API Key lets a trusted program use the Account's Agent-eligible API operations. It is a strong **account-wide** credential, not a key limited to one Computer or one tool.
+
+Use it in your own trusted harness, local program or approved service. Do not automatically install it inside a Computer or Sandbox that runs untrusted code. Public runtime links and SSH keys are different credentials with narrower purposes.
+
+## Create a key in the Console
+
+Sign in through the configured control-origin Console. Open **API keys → Create API key**, or use **Set up with an agent** / **Hand off to an agent** on Home. These entries use the same key creation flow.
+
+1. Enter a descriptive **Name** for the trusted application. Labels help you identify keys; they are not permission scopes.
+2. Choose **Create API key** once.
+3. Choose **Copy API key** and save it immediately in the trusted application's secret store.
+4. Close the dialog after saving.
+
+The current Console clears its temporary plaintext reference after a successful copy or when the dialog closes. Clipboard failure permits another copy attempt while the dialog still has the value. The key cannot be read back from the list.
+
+**Expected result:** the key list shows an ID and label. The newly configured caller can read its own Resources using the key. The list does not reveal the raw value or a reusable secret digest.
+
+For maximum label compatibility, use a short label of no more than the public contract's 80-character limit.
+
+## Test it without changing a Machine
+
+Install the [SDK from npm](/api-and-sdk/typescript). Supply the control URL and key through the caller's secure environment:
+
+```js
+import { Deepest } from "@deepest/sdk";
+
+const { DEEPEST_API_URL, DEEPEST_API_KEY } = process.env;
+if (!DEEPEST_API_URL || !DEEPEST_API_KEY) {
+  throw new Error("Missing configured control URL or secure Agent Key.");
+}
+const deepest = new Deepest({
+  baseUrl: DEEPEST_API_URL,
+  apiKey: DEEPEST_API_KEY,
+});
+const reply = await deepest.resources.get();
+if (!reply.ok) {
+  throw new Error(JSON.stringify({
+    code: reply.error.code, retry: reply.retry, resource_id: reply.resource_id,
+  }));
+}
+console.log("Authorized Account:", reply.result.account_id);
+```
+
+This prints the authorized Account ID without printing the key. It does not create, start or stop a Machine. Confirm the Account is the one intended before letting the program mutate assets.
+
+## What the key can and cannot do
+
+Public API V1 has 61 tenant operations. An Agent Key can use 54. These seven require a current Human session:
+
+- Agent Key list, create and revoke.
+- Invitation redemption.
+- Human assistance begin, touch and complete.
+
+An Agent can request assistance and observe its state. It must not simulate the human-side signals. See [authentication](/api-and-sdk/authentication).
+
+A key does not remove entitlement, resource, ownership or lifecycle checks. It cannot grant itself more Memory, turn a Sandbox into a Computer, or gain platform administration. Agent API Keys are account-wide and do not provide per-Machine or per-operation scopes.
+
+## Revoke a key
+
+In **API keys**, identify the exact key by **Key ID** and **Name**, choose **Revoke**, then confirm with **Revoke key**. Revocation blocks subsequent requests with that key.
+
+Test with a new read request from the old caller. Expect `UNAUTHORIZED`. Revoking a key does not delete Machines or automatically undo work it already performed. It is also not a general cancellation API for an operation already dispatched.
+
+Signing out of the Console does not revoke previously issued Agent Keys. Remove unused keys explicitly.
+
+## Replace a key deliberately
+
+There is no separate API-key rotate endpoint. Replacement is create → configure → verify → revoke:
+
+1. Create a new key in the Human Console.
+2. Store it in the trusted caller without copying it into prompts or source control.
+3. Verify a read against the expected Account.
+4. Revoke the old key and verify that its next read is unauthorized.
+
+If compromise is suspected, revoke the affected key promptly; do not keep it valid just to avoid a short caller interruption. Review what the credential could have accessed, including separate runtime links or SSH authorizations it may have created. Revoking the Account key does not revoke every other credential it ever issued.
+
+## Recover a lost creation result
+
+Key creation is `no-retry`: a successful response contains a value only once. If the response is lost or the dialog closes before saving, listing keys recovers metadata, not the original secret.
+
+Compare the list with the known request and identify the affected key. Revoke that key before creating a replacement. Labels are not unique proof when concurrent creation occurred; do not revoke unrelated keys or repeat Create blindly. If the affected key cannot be identified, resolve the ambiguity through the account owner before issuing replacements.
+
+A successful clipboard copy is not proof that the receiving application stored the value. Save it immediately and verify the caller as above.
+
+## Human SDK integration
+
+A signed-in Console application can use `agentKeys.list()`, `agentKeys.create({ label })`, and `agentKeys.revoke(id)` through a Human-session client. Keep the raw create response out of telemetry and logs. Return only ID and label from your application after securely storing the value.
+
+```js
+// The application has already initialized its configured Clerk sign-in.
+import { Deepest } from "@deepest/sdk";
+
+async function createKeyForTrustedApp(clerk, controlApiUrl, saveSecret) {
+  const human = new Deepest({
+    baseUrl: controlApiUrl,
+    getSessionToken: async () => (await clerk.session?.getToken()) ?? null,
+  });
+  const reply = await human.agentKeys.create({ label: "local-development-agent" });
+  if (!reply.ok) return reply;
+  // saveSecret is the application's secure storage callback, not console.log.
+  await saveSecret(reply.result.secret);
+  return { id: reply.result.id, label: reply.result.label };
+}
+```
+
+If storage fails after creation, the key may already exist. Preserve its ID and revoke it from the Human session; do not simply run the function again.
+
+Next: [use the Agent/API path](/for-agents), [authentication modes](/api-and-sdk/authentication), and [credential boundaries](/security/isolation-and-credentials).

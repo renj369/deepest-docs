@@ -1,0 +1,44 @@
+---
+title: "API Reference"
+description: "Choose a Deepest API capability, use the correct authentication surface, and open the generated endpoint Reference for exact requests and responses."
+keywords: ["Deepest API Reference", "OpenAPI", "Computer API", "Sandbox API", "SDK"]
+---
+
+Deepest generates its endpoint Reference from the public OpenAPI document. The generated pages own exact HTTP methods and paths, request and response schemas, authentication, operation IDs, and error shapes. This page is a capability index: use it to choose the right Guide and then open the generated endpoint Reference for exact integration details.
+
+Use the configured control API's `GET /openapi.json` when you need the machine-readable contract. Replace `https://api.example.com` in generated examples with the control API address supplied for your account.
+
+For client setup, see [Authentication](/api-and-sdk/authentication) and [TypeScript SDK](/api-and-sdk/typescript). Before retrying a mutation, read [Errors](/api-and-sdk/errors) and [Reliability and recovery](/api-and-sdk/reliability).
+
+## Authentication legend
+
+| Identity | Use it for |
+|---|---|
+| **Agent API Key** | Agent-eligible account operations. Treat it as an account-wide credential and keep it outside Guest files, prompts, repositories, and runtime URLs. |
+| **Human session** | Human-only account and assistance actions, and any Agent-eligible operation performed through an authenticated Human client. |
+
+[Authentication](/api-and-sdk/authentication) owns the exact Human-only operation list. The generated endpoint Reference shows the authentication required by each operation.
+
+## Capability index
+
+| Capability | Main Guide | Who can call | Generated endpoint Reference |
+|---|---|---|---|
+| Computers | [Computer lifecycle](/computers/lifecycle) | Agent or Human | [Create a Computer](/api-reference/create-a-persistent-computer-using-account-resource-pools) |
+| Sandboxes | [Sandbox overview](/sandboxes/overview) | Agent or Human | [Create a Sandbox](/api-reference/create-a-short-lived-sandbox-in-the-account-resource-pool) |
+| Account resources | [Account resources](/concepts/account-resources) | Agent or Human | [Read resources](/api-reference/observe-account-shared-resources-and-storage-advice) |
+| Agent Keys and invitations | [Agent Keys](/account/agent-keys), [access and retention](/account/access-and-retention) | Human | [Create an Agent Key](/api-reference/create-an-agent-api-key-human-session-only) |
+| Tools | [Agent tools](/environment/agent-tools) | Agent or Human | [Read tools](/api-reference/read-the-tools-and-environment-guides) |
+| SSH | [SSH](/connect/ssh) | Agent or Human | [Get SSH endpoint](/api-reference/get-or-ensure-the-current-ssh-endpoint-for-a-running-computer) |
+| Private Preview | [Private Preview](/network/private-preview) | Agent or Human | [Open a Preview](/api-reference/open-or-reuse-one-private-httpwebsocket-preview-for-a-guest-loopback-port) |
+| Share | [Share](/network/share) | Agent or Human | [Create a Share](/api-reference/create-a-24-hour-public-link-for-a-computer-web-port) |
+| Desktop | [Desktop](/desktop/overview) | Agent or Human | [Ensure Desktop](/api-reference/ensure-the-desktop-is-ready) |
+| Human assistance | [Human assistance](/desktop/human-assistance) | Mixed; handoff control is Human-only | [Request assistance](/api-reference/ask-the-human-to-help-in-the-same-desktop) |
+| Snapshots | [Snapshots and restore](/computers/snapshots-and-restore) | Agent or Human | [Create a Snapshot](/api-reference/create-a-disk-only-snapshot-of-this-computer) |
+| Storage reclaim | [Storage reclaim](/computers/storage-reclaim) | Agent or Human | [Reclaim storage](/api-reference/reclaim-reusable-storage-on-a-stopped-computer) |
+| Vault and Machine grants | [Vault](/security/vault) | Agent or Human | [Create a Vault Secret](/api-reference/create-a-vault-secret) |
+
+## Boundaries
+
+The tenant API does not include platform administration or a hidden Console business API. Standard SFTP and port forwarding use SSH rather than separate Deepest HTTP operations. Desktop access provides the Viewer and assistance surfaces documented above; it does not imply platform screenshot, pixel-click, DOM, accessibility-tree, CDP, or Playwright operations.
+
+Runtime URLs such as Preview, Share, and Viewer URLs are narrow capability credentials. They are not alternate bases for authenticated Account API requests.

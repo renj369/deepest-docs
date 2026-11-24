@@ -1,0 +1,170 @@
+---
+title: "Clone a stopped Computer"
+description: "Create an independent Computer from a stopped source disk, verify its new identity and understand copied application state and fresh access grants."
+keywords:
+  - Deepest Clone
+  - copy Computer
+  - disk fork
+  - independent Linux environment
+  - clone credentials
+  - live memory fork limitation
+---
+
+Clone copies a stopped Computer's disk into a new persistent Computer. The child has a new Computer ID and independent subsequent writes. It starts with the source's configured Memory and is admitted against the current Account pool.
+
+Use Clone to test a change in a familiar environment, reproduce an issue or create another project environment from an installed baseline. Clone copies disk state; it does not fork a running process or preserve live RAM.
+
+## Check the source and the intended outcome
+
+The source must be stopped before Clone. Save its work and authorize the interruption first. Clone does not silently Stop it.
+
+Choose [Snapshot and Restore](/computers/snapshots-and-restore) if you want to roll back the same Computer. Choose a fresh Computer if you do not want existing disk content or application credentials to be copied.
+
+Clone requires active eligibility, storage headroom and enough running Memory for the child. Because the source is stopped, it consumes no running Memory during cloning. If you subsequently Start both source and child, both configurations must fit the pool.
+
+In the Console, open the source Computer, **Stop** it, then open **Settings → Advanced → Clone Computer** and choose **Clone**. The completed operation opens the new Computer.
+
+## What is copied and what is new
+
+| Item | Child behavior |
+| --- | --- |
+| Repository files, installed packages and disk-backed configuration | Copied from the source's stopped disk. |
+| Application credentials, browser profiles, cookies or bot configuration written on disk | Can be copied as ordinary files. Third-party session validity is not guaranteed. |
+| Subsequent writes | Independent between source and child. |
+| Configured Memory | Inherited from the source at creation, with current Account admission. |
+| Product Computer ID and machine identity | New. |
+| Platform SSH Host Key | New. |
+| Source Computer's platform SSH public-key authorizations | Not inherited; authorize the child explicitly. |
+| Source Share records and Vault grants | Not inherited. |
+| Display name | Not inherited; label the new Computer explicitly if useful. |
+| RAM, live processes and TCP sessions | Not copied. |
+
+Fresh platform authorization does not scrub arbitrary secrets you put into guest files. Review the source before cloning sensitive environments.
+
+A copied self-starting bot or service can run on the child when it boots. Avoid unintended duplicate jobs or third-party session conflicts by preparing the source's application configuration before Clone, or use a clean source without such startup behavior. Do not assume there is time to disable a copied startup job after the child has already booted.
+
+## Create one child with a retained intent
+
+Install the [TypeScript SDK](/api-and-sdk/typescript). Set `DEEPEST_COMPUTER_ID` to the exact source ID and save one unique `DEEPEST_CLONE_KEY` for this clone intent. Do not regenerate it on retry.
+
+```javascript
+import { Deepest } from "@deepest/sdk";
+
+function requiredEnv(name) {
+  const value = process.env[name];
+  if (!value) throw new Error("Set " + name);
+  return value;
+}
+function result(reply) {
+  if (!reply.ok) throw new Error(JSON.stringify(reply));
+  return reply.result;
+}
+const deepest = new Deepest({
+  baseUrl: requiredEnv("DEEPEST_API_URL"),
+  apiKey: requiredEnv("DEEPEST_API_KEY"),
+});
+const sourceId = requiredEnv("DEEPEST_COMPUTER_ID");
+const source = deepest.computer(sourceId);
+const before = result(await source.get());
+const pool = result(await deepest.resources.get());
+
+if (before.state !== "stopped") {
+  throw new Error("Save work and explicitly Stop the source first.");
+}
+if (pool.entitlement.status !== "active") {
+  throw new Error("Active running entitlement is required.");
+}
+if (pool.ram_limit_mib - pool.ram_used_mib < before.ram_mib) {
+  throw new Error("The child does not fit the currently observed Memory pool.");
+}
+
+const child = result(await source.clone({
+  idempotency_key: requiredEnv("DEEPEST_CLONE_KEY"),
+}));
+console.log(child);
+if (child.id === sourceId || child.state !== "running") {
+  throw new Error("The independent child is not confirmed.");
+}
+```
+
+Save the returned child ID before further actions. A successful result has a different ID and the inherited configured Memory. The source remains stopped.
+
+The preliminary pool check does not reserve capacity. Storage, platform capacity or another actor can still cause the final request to fail.
+
+## Verify the child without confusing identities
+
+Continue with the child returned above:
+
+```javascript
+const clone = deepest.computer(child.id);
+console.log(result(await source.get()));
+console.log(result(await clone.get()));
+
+const check = result(await clone.exec({
+  command: "sh",
+  args: ["-lc", "printf 'clone-ready\\n'; uname -s; pwd"],
+  timeout_ms: 10000,
+}));
+console.log(check);
+if (check.exit_code !== 0 || check.timed_out || check.output_truncated) {
+  throw new Error("The child's command path was not verified.");
+}
+```
+
+Expected outcome: source still stopped, child running with a distinct ID, and a successful `clone-ready` command inside the child. Inspect the project files you intended to copy; a Linux readiness command alone does not verify all application data.
+
+For a controlled independence check, prepare a harmless marker directory on the source **before** stopping and cloning. Change that marker only on the child. After explicitly starting the source, confirm that its original marker remains. This verifies subsequent disk writes are independent. Check Account Memory before starting both.
+
+If you inspect Linux `/etc/machine-id`, the child should have its own identity. Use the product IDs for API ownership; do not use a guest file as an authorization token.
+
+## Connect and grant only what the child needs
+
+The child has no inherited platform SSH authorization. Add your public key to the child's ID using the [SSH guide](/connect/ssh), then obtain the child's endpoint. Do not reuse the source's host/port or bypass host-key checks when the destination is a new machine.
+
+List the child's Vault grants before granting access. Authorize only the Secrets it needs for the experiment, and revoke them when finished. [Vault](/security/vault) explains exact host scoping and the returned live/next-start/restart-required effect.
+
+Create new Preview or Share access for the child's own service as needed. A source link is not a persistent alias for the clone. Confirm that the service listens and that the requested data is suitable for the audience before sharing it.
+
+These are separate Account-authorized actions. A disk clone is not a delegation of every platform permission attached to its source.
+
+## Memory, CPU and storage effects
+
+Suppose a stopped source is configured for 2,048 MiB. Creating its child starts a 2,048 MiB Machine. Starting the source as well requires another 2,048 MiB, plus the other Machines already occupying the Account pool.
+
+You cannot request a different size in the Clone input. If the source's configured size cannot fit for the child, use the appropriate explicit stopped Resize on the source before a new, authorized cloning attempt, or choose a different workflow. Resolve any existing clone intent first; changing a source's size while an uncertain clone exists is not a recovery shortcut.
+
+The child and source share the Account CPU budget and network allowance. Two copies do not double those resources.
+
+Both disks remain Account assets. Shared data may be stored efficiently, but independent writes and retained snapshots can increase usage. Do not promise a fixed “zero-cost clone” or compute Account storage by multiplying virtual disk sizes.
+
+## Recover an uncertain clone
+
+The source ID and retained idempotency key identify one clone intent. A lost response does not justify another clone key.
+
+1. Keep the failure envelope and any returned child `resource_id`.
+2. Query that child ID when provided, and inspect the Account's Computer list.
+3. Resolve the source and child states before any new mutation.
+4. If the operation contract calls for recovering through Clone, use the **same source and the same saved key**.
+5. Verify the resulting child and continue from its observed state.
+
+An idempotent recovery returns the original child; it is not a request for another copy. A known absent list entry does not by itself prove that no creation intent or physical effect exists.
+
+| Failure | Next step |
+| --- | --- |
+| `STOPPED_REQUIRED` | Save work, explicitly Stop the source and confirm stopped state. |
+| `LIMIT_EXCEEDED` | Inspect the exact dimension and Account pool. |
+| `STORAGE_LIMIT_EXCEEDED` | Clean up only authorized retained assets or increase capacity. |
+| `IDEMPOTENCY_CONFLICT` | The key belongs to a different request or source; recover that intent first. |
+| `RESOURCE_CONFLICT` | Resolve the reported source/dependency/layout condition. Do not substitute force deletion. |
+| `UNKNOWN / query-first` | Inspect the original child/source and preserve the original key. |
+| `RUNTIME_UNAVAILABLE / safe` | Retry deliberately only after the reported infrastructure condition clears. |
+
+The SDK performs no automatic retries, cleanup, or second clone. For shared retry timing and error semantics, see [Errors](/api-and-sdk/errors) and [Reliability and recovery](/api-and-sdk/reliability).
+
+## Finish the experiment
+
+Stop the child to release its running Memory while keeping the disk for later. Delete it only when the user has decided to discard that Computer and its attached snapshots. Verify the child ID before either action; accidentally operating on the source is a distinct risk when two environments contain similar files.
+
+Revoke temporary Share links and unnecessary Vault or SSH grants according to their own guides. Stop does not imply that every retained access record is permanently revoked.
+
+Clone is disk-only: it does not preserve live process state, clone across Accounts, or guarantee that third-party login sessions remain valid after duplication. See [lifecycle](/computers/lifecycle), [Account resources](/concepts/account-resources) and the [API reference](/api-reference).

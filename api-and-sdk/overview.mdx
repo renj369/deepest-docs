@@ -1,0 +1,60 @@
+---
+title: "Public API and SDK overview"
+description: "Understand the Deepest Public API V1, its 61 tenant operations, authentication surfaces, response model, and generated Reference."
+keywords: ["Deepest API", "Public API V1", "TypeScript SDK", "OpenAPI", "61 operations", "Agent API"]
+---
+
+The Deepest Public API V1 is the business contract used by the Console and TypeScript SDK. It describes 61 tenant operations across 47 paths. An Agent API Key can call 54; seven require a current Human session.
+
+The API operates account-owned Computers, Sandboxes, resources, access and credentials. It does not expose platform operations, node administration or a general-purpose host shell.
+
+## Choose an entry
+
+| Entry | Use it for | Start here |
+|---|---|---|
+| Console | Human account actions and interactive Machine use | [Quickstart](/quickstart) |
+| Standard SSH | Interactive Computer shell, file transfer and forwarding | [SSH](/connect/ssh) |
+| TypeScript SDK | Typed direct calls from an Agent or program | [SDK guide](/api-and-sdk/typescript) |
+| HTTP API | Any client that can send the documented JSON requests | [Authentication](/api-and-sdk/authentication), [Reference](/api-reference) |
+
+Deepest does not distribute a public CLI or MCP server. Use standard SSH, the HTTP API, or the TypeScript SDK. Standard Linux tools and third-party SDKs inside a Computer are separate from the Deepest platform API.
+
+## Use the configured control URL
+
+Obtain the control API base URL through your deployment or account access instructions. Pass the base origin to the SDK without appending `/v1`; the operation paths already contain it. Do not use a runtime Preview/Share/Viewer URL as the base.
+
+A deployment serves its canonical OpenAPI document at `GET /openapi.json`. For example, after setting `DEEPEST_API_URL` to the actual configured control base:
+
+```sh
+curl --fail --show-error --silent "$DEEPEST_API_URL/openapi.json"
+```
+
+Use the control URL supplied for your account; do not substitute an example hostname or a runtime URL. The [Reference navigation](/api-reference) groups the generated operations and links back to task guides.
+
+## Read the operation result
+
+A valid success response has `ok: true`, a `resource_id`, a `retry` value and an operation-specific `result`. A failure has `ok: false`, `resource_id`, `retry` and `error`.
+
+A result is not merely a status code. Exec can complete with a nonzero process exit. Resize can return `restart_required` without applying the requested size. Vault grant changes can require a later Start. Read the capability's result fields before declaring success.
+
+The SDK returns valid envelopes unchanged. A transport failure or invalid response becomes `UNKNOWN / query-first`, and the client does not retry automatically. See [errors](/api-and-sdk/errors) and [reliability](/api-and-sdk/reliability).
+
+## Match the API to the user task
+
+The Reference provides exact fields. Use the relevant Guide for the complete workflow:
+
+- [Account resource decisions](/concepts/account-resources) before new running work.
+- [Computer lifecycle](/computers/lifecycle) for stable IDs, Stop/Start and Delete.
+- [Commands](/connect/commands) for executable arguments and process verification.
+- [Sandbox lifecycle](/sandboxes/lifecycle) for idle and hard expiry.
+- [Vault](/security/vault) for Secret creation, grants and Guest usage.
+- [Desktop and human assistance](/desktop/human-assistance) for cooperative handoff.
+- [Preview](/network/private-preview) and [Share](/network/share) for HTTP/WebSocket results.
+
+Not every standard user capability needs a dedicated platform endpoint. SFTP and local port forwarding use standard SSH. Conversely, a browser running inside a Computer does not imply a platform browser-control API.
+
+## Versions and current distribution
+
+Public API V1 is the product contract name. The current reference document uses the OpenAPI 3.0.3 format and declares `info.version: 0.4.0` for its specification revision. The current public SDK is version 0.1.0. These identify the product surface, schema format, specification revision and client release separately; changing one version label does not introduce another public API generation.
+
+Install the MIT-licensed TypeScript package with `npm install @deepest/sdk`. See [the SDK guide](/api-and-sdk/typescript) for Node.js and ESM requirements, client setup and result handling. Use the control API URL supplied for your account's deployment.

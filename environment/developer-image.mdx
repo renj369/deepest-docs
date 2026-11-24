@@ -1,0 +1,99 @@
+---
+title: "Understand the Developer Image"
+description: "Inspect the Linux environment supplied to new Computers and distinguish preinstalled tools, optional tools, and your own project setup."
+keywords: ["Deepest Developer Image", "Linux environment", "Debian", "Node.js", "Python", "Docker", "preinstalled tools"]
+---
+
+The Developer Image is the Linux starting environment for a Computer. It supplies common development software so you can begin with a terminal, repository, container, or desktop. Your files and changes then belong to that Computer's retained disk.
+
+A new image release affects newly created Computers selected for that release. Starting an existing Computer does not silently replace its operating system, reinstall its project, or reset its data.
+
+## What is included
+
+The Developer Image includes:
+
+| Area | Included software |
+| --- | --- |
+| Operating environment | Debian 13, systemd, Bash and a standard `/bin/sh` |
+| Everyday development | Git, curl, CA certificates, jq, ripgrep, tmux, archive utilities and build tools |
+| Language runtimes | Node.js 24 and npm; Python 3 |
+| Containers | Docker Engine/CLI, Compose, Buildx and the Dev Container CLI |
+| Graphical environment | A Linux desktop, terminal application and Chromium |
+
+These are the image's software categories, not a promise that every application dependency or future patch version is identical. Inspect the actual Computer when a repository requires a specific compiler, runtime or browser version. The smallest memory size accepted by the platform may be insufficient for a desktop, browser, IDE, or large build.
+
+Coding Agents are selected optional installations. A tool appearing in the catalog does not mean it is already installed or supports Quick Install. See [Agent tools](/environment/agent-tools).
+
+## Inspect your Computer
+
+From [SSH](/connect/ssh), the Console command area, or an Agent's Exec call:
+
+```bash
+cat /etc/os-release
+uname -m
+command -v bash git curl jq rg tmux node npm python3 docker devcontainer
+git --version
+node --version
+npm --version
+python3 --version
+docker --version
+docker compose version
+docker buildx version
+devcontainer --version
+```
+
+Expect the relevant commands to be found and to report versions. `uname -m` tells you the actual architecture; do not download an x86-only release for an ARM Computer.
+
+The presence of the Docker CLI is not proof that a build succeeds. Validate the daemon and an appropriate container through the [Docker guide](/environment/docker-and-dev-containers). Similarly, an installed browser is not proof that you are logged in to a third-party website.
+
+An Agent can perform the same read through the SDK:
+
+```js
+const reply = await deepest.computer(computerId).exec({
+  command: "/bin/sh",
+  args: ["-lc", "uname -m; git --version; node --version; python3 --version"],
+  timeout_ms: 10000,
+});
+if (!reply.ok) throw new Error(reply.error.code + " / " + reply.retry);
+console.log(reply.result.stdout);
+console.log({ exit_code: reply.result.exit_code, timed_out: reply.result.timed_out });
+```
+
+Use an authenticated `deepest` client from [SDK setup](/api-and-sdk/typescript). Inspect the individual command results when a sequence contains several probes; a final zero exit code alone does not prove every earlier command succeeded.
+
+## Set up a repository without replacing its conventions
+
+Bring source in with Git or SFTP, read the repository's own instructions, and inspect its lockfiles and runtime declarations. For example, a project may use a Node version file, a Python lockfile, or `.devcontainer/devcontainer.json`.
+
+Choose project-local dependencies and the repository's declared toolchain. Do not replace an existing package manager or globally upgrade every runtime merely because the image includes another version.
+
+You can install additional software inside your Computer using ordinary Linux or vendor tools. Those installations consume your resources and remain your environment to maintain. Read installer instructions and check whether they start background services, add repository hooks, or store third-party credentials.
+
+## Persistence and resource use
+
+| Stored on the Computer | Normal Stop/Start |
+| --- | --- |
+| Repositories and saved files | Retained |
+| User-installed tools and dependency caches | Retained |
+| Docker images and local Docker data | Retained |
+| Browser profile files | Retained as disk data; websites control their own session validity |
+| Processes, RAM and live network sessions | End at Stop and must be started again as needed |
+
+Closing an SSH connection or Viewer does not Stop the Computer. Docker and browsers may continue using shared CPU and the Computer's allocated RAM. See [Account resources](/concepts/account-resources).
+
+Large package caches, downloaded models, container layers and browser data contribute to disk use. After deleting known disposable files, Account storage might not fall immediately because snapshots can still retain blocks. Use the [storage-reclaim workflow](/computers/storage-reclaim) when appropriate, rather than assuming `df` measures the Account billable pool.
+
+## Troubleshoot the environment
+
+| Observation | Next step |
+| --- | --- |
+| Expected image command is missing | Confirm which Developer Image the Computer uses and record the exact missing command and image context before changing the environment. |
+| Installer says wrong architecture | Check `uname -m` and choose a compatible artifact |
+| Download cannot resolve a host | Diagnose Guest DNS/outbound connectivity; retries cannot replace a working network |
+| Dependency installation is killed | Inspect memory pressure and concurrent workloads; allocate suitable memory before retrying |
+| Disk is full | Identify owned disposable data, review snapshots, and follow storage recovery |
+| New release has a launcher you do not see | Existing Computers retain their original environment; verify the actual image and installed software |
+
+The image is not a managed third-party login service. A Deepest sign-in does not sign GitHub, model providers, or Coding Agents into the Guest.
+
+Continue with [Git and GitHub](/environment/git-and-github), [Docker and Dev Containers](/environment/docker-and-dev-containers), [Agent tools](/environment/agent-tools), or [Desktop](/desktop/overview).

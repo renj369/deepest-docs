@@ -1,0 +1,51 @@
+---
+title: "Deepest documentation"
+sidebarTitle: "Overview"
+description: "Use persistent Linux Computers and temporary Sandboxes through the Console, standard SSH, and the Deepest API."
+keywords: ["Deepest", "Linux Computer", "developer cloud", "SSH", "Agent API", "Sandbox"]
+---
+
+Deepest provides persistent Linux **Computers** and temporary **Sandboxes** under one Account resource pool. A Computer can hold your repository, installed tools, services and browser profile. A Sandbox is a headless environment for a task that fits within its fixed 24-hour lifetime.
+
+Start with [your first working Computer](/quickstart), or use the [Agent and API path](/for-agents) when a program will operate the account. Use the configured Console and control API addresses supplied for your access; these guides do not assume a particular deployment domain.
+
+## Find the task you want to complete
+
+| Task | Start here |
+|---|---|
+| Create a Computer and use Linux from your terminal | [Quickstart](/quickstart) |
+| Choose a persistent workspace or temporary task environment | [Choose a Machine](/concepts/choose-a-machine) |
+| Decide how much Memory to use and whether to run another Machine | [Account resource pool](/concepts/account-resources) |
+| Connect, transfer files, forward a port or use an IDE | [SSH](/connect/ssh), [SFTP](/connect/sftp), [port forwarding](/connect/port-forwarding), [VS Code](/connect/vscode) |
+| Run a bounded command from the Console or an Agent | [Commands and Exec](/connect/commands) |
+| Use the desktop or ask a person to complete a browser step | [Desktop](/desktop/overview), [human assistance](/desktop/human-assistance) |
+| Open a web app privately or share its result | [Private Preview](/network/private-preview), [Share](/network/share) |
+| Use a third-party API credential without putting its raw value in your project | [Vault](/security/vault) |
+| Install a Coding Agent or work with Docker and Git | [Developer environment](/environment/developer-image) |
+| Stop, resize, copy, restore or reclaim space | [Computer lifecycle](/computers/lifecycle) |
+| Diagnose a failure without losing the original workspace | [Troubleshooting](/help/troubleshooting) |
+| Check a request, response or SDK method | [API and SDK](/api-and-sdk/overview), [API Reference](/api-reference) |
+
+## What the account owns
+
+Computers and Sandboxes belong to an Account. They share the Account's running Memory, CPU allowance, Storage and applicable network policy. Creating more Machines does not multiply these resources. Read the current Resources response instead of inferring a plan from example numbers.
+
+Signing in establishes your identity; it does not by itself grant computing resources. The current Beta access flow uses an invitation or an assigned entitlement. See [access and retention](/account/access-and-retention) for activation, expiry and restoring use of an existing Computer.
+
+## What “persistent” means
+
+Stopping a Computer ends its running processes and releases running Memory while retaining its disk. Starting it boots the same Computer from that disk. This does not restore RAM, running processes or open network connections. Deleting a Computer is a separate destructive action.
+
+A disk snapshot is a local restoration point. It does not include RAM and is not a managed off-machine backup. A stopped-source clone creates another Computer with a new identity. See [snapshots and restore](/computers/snapshots-and-restore) and [clone](/computers/clone).
+
+## Public capability boundaries
+
+Public API V1 covers Machine lifecycle, Exec, resource observation, SSH, Tools, Preview, Share, Desktop, human assistance, Vault, and account access. Desktop and Chromium run on the same Computer.
+
+Deepest does **not** expose platform screenshot, pixel-click, DOM, accessibility-tree, CDP, or Playwright operations. You can run compatible browser automation software inside your own Computer as a user-managed tool. Sandboxes do not have managed Desktop, SSH, Preview, or Share entry points.
+
+Snapshot and Clone are disk operations, not live-memory forks. Deepest does not provide managed off-node backup or arbitrary public TCP/UDP deployment; use the linked Machine and network guides for the supported recovery and access paths.
+
+## Use the same documentation with an Agent
+
+The guides explain when to act and how to verify the outcome. The OpenAPI document describes exact requests and responses. The TypeScript SDK maps that contract directly and does not retry automatically.

@@ -1,0 +1,135 @@
+---
+title: "Inspect and install Coding Agent tools"
+description: "Read the tool catalog, distinguish guides from Quick Install, inspect an existing Computer, and handle installation outcomes without confusing them with login."
+keywords: ["Deepest Agent tools", "Codex", "Claude Code", "OpenCode", "OpenClaw", "Hermes", "Pi", "Quick Install"]
+---
+
+Deepest's Tools catalog helps you prepare a Computer for a coding task. It contains tool entries and environment guides, with Quick Install for six selected Coding Agents. Tools operate on a Computer you choose; they do not create, start, or stop a Computer themselves.
+
+Installation makes a command available. It does not sign you in to a model provider, buy a subscription, configure every optional component, or start a managed Agent service.
+
+## Read the catalog first
+
+Using an authenticated [SDK client](/api-and-sdk/typescript):
+
+```js
+const catalog = await deepest.tools.list();
+if (!catalog.ok) throw new Error(catalog.error.code + " / " + catalog.retry);
+console.log(catalog.result.tools.map(({ id, name, quickInstall }) => ({
+  id, name, quickInstall,
+})));
+console.log(catalog.result.environments.map(({ id, name }) => ({ id, name })));
+```
+
+Each entry includes prerequisites, steps, verification commands, notes, sources and a review date. `quickInstall` tells you whether the platform installation method is available; it is not an installed-state field.
+
+Six tool IDs support Quick Install:
+
+| Tool ID | Tool | What remains your responsibility |
+| --- | --- | --- |
+| `claude-code` | Claude Code | Provider login, project permissions and model use |
+| `codex` | Codex CLI | Login, provider entitlement and project permissions |
+| `opencode` | OpenCode | Model-provider configuration |
+| `openclaw` | OpenClaw | Onboarding, model/channel setup and any Gateway operation |
+| `hermes` | Hermes | Provider setup and verification of optional components |
+| `pi` | Pi | Model configuration and project workflow |
+
+Other entries, including GitHub CLI, uv, mise, pnpm, Devbox, Playwright/Chromium, Dev Container and runtime-policy guides, are guidance unless their current returned entry says otherwise. Do not send arbitrary installer URLs or assume that every catalog item accepts Quick Install.
+
+## Inspect the target before installing
+
+Choose a suitable Running Computer with current entitlement, sufficient memory/storage, and outbound access to the official sources. Read existing project instructions first. Installing another Agent does not require another Computer if the existing environment fits the task.
+
+```js
+const computerId = process.env.COMPUTER_ID;
+if (!computerId) throw new Error("Set COMPUTER_ID.");
+const computer = deepest.computer(computerId);
+const entry = await deepest.tools.get("opencode");
+if (!entry.ok) throw new Error(entry.error.code);
+console.log({
+  prerequisites: entry.result.prerequisites,
+  quickInstall: entry.result.quickInstall,
+  sources: entry.result.sources,
+});
+
+const inspected = await computer.tools.inspect("opencode");
+if (!inspected.ok) {
+  console.error(inspected.error.code, inspected.retry, inspected.error.details);
+  process.exit(1);
+}
+console.log(inspected.result);
+```
+
+Inspect is read-only. It checks known command/path observations and ongoing installation evidence; it does not log in to a provider or prove a model request works. Keep an existing installation unless the user intends to change it.
+
+## Install explicitly and read the result
+
+```js
+const installed = await computer.tools.install("opencode");
+if (!installed.ok) {
+  console.error(installed.error.code, installed.retry, installed.error.details);
+  process.exit(1);
+}
+console.log(installed.result);
+```
+
+Quick Install uses the selected tool's controlled official installation path. It protects an existing command or installation path instead of overwriting it. The request can take time because downloads and installation happen inside the Computer; avoid parallel duplicate installs of the same tool.
+
+The result has `tool_id`, `status`, `reason`, `version` and `launch`:
+
+| Status | Interpretation | Next action |
+| --- | --- | --- |
+| `success` | Installer and command/version verification completed | Use the returned launch command and verify the actual task |
+| `existing` | An existing command or protected installation content was observed | Inspect/use the existing installation; do not overwrite automatically |
+| `absent` | Inspect did not find the command | Check prerequisites and intent before install |
+| `failed` | Known installation failure | Read the reason and resolve the cause |
+| `unknown` | No trustworthy completion result | Query and inspect before another mutation |
+
+Known installation failures and unknown results can arrive in non-success API envelopes with `error.details` containing the ToolOutcome. Do not discard those details.
+
+A version or launch string may be empty when it cannot be observed. Do not treat an empty value as evidence of a particular version or a successful login.
+
+## Launch and authenticate separately
+
+Use the exact `launch` path returned by the successful outcome. It avoids assuming the next terminal's PATH has already been updated. Enter your intended repository, then run the tool and follow its official provider-login and permissions workflow.
+
+For example, only after inspecting the result and confirming the tool exists:
+
+```bash
+cd /root/projects/<REPOSITORY>
+<RETURNED_LAUNCH_COMMAND>
+```
+
+Replace both placeholders. A tool's `--version` output confirms command availability; a minimal authorized model task confirms provider authentication and actual usability. Do not send an Account Agent Key to the tool as if it were a model-provider key.
+
+When a tool needs a browser or other optional component, verify that component separately. Installing Hermes does not prove its browser-control components work; installing OpenClaw does not configure or start its Gateway.
+
+After the first Computer is created, **Your Computer is ready** offers **Quick Install** for the tools you choose. On an existing Computer, open **Tools** and choose the tool's **Quick Install** action. Use **Inspect installation** to check the result and **Copy launch command** when a launch command is available. Installation happens on the already-created Computer; an installation failure leaves it available and is not a reason to delete or recreate it.
+
+## Persistence, resource use, and boundaries
+
+Installed software and its disk files survive a normal Computer Stop/Start. Running Agent processes do not; restart them according to the tool's own instructions. Provider sessions may expire independently.
+
+Installers use the Computer's memory, shared Account CPU, outbound connectivity and storage. Tools installation/inspection share the command-capacity admission rules; `EXEC_BUSY` means work was not dispatched at that attempt. Respect returned retry guidance.
+
+Deepest does not manage third-party upgrades, uninstalls, background Agents, accounts, subscriptions or tokens. Third-party self-update behavior remains under that software's own settings. User-installed software remains under the user's control.
+
+## Failure recovery without repeated damage
+
+| Reason or result | Safe next step |
+| --- | --- |
+| `prerequisites_missing` | Read the catalog prerequisites and prepare only what is needed |
+| `unsupported_platform` | Check Guest OS/architecture against the official tool requirements |
+| `download_failed` | Diagnose DNS/outbound access to the official source |
+| `installer_failed` | Inspect the specific tool/environment before deciding on another attempt |
+| `verification_failed` | Do not report installation success; inspect actual command and version |
+| `existing / files_exist` | Preserve existing files; investigate instead of overwriting |
+| `unknown / in_progress` | Determine whether the previous installation is still active; do not delete its state or start another copy blindly |
+| `UNKNOWN / query-first` | Read target state and inspect the tool; absent alone does not prove a previous install never ran |
+| `NOT_RUNNING` | Start the existing Computer explicitly if the task requires it |
+
+Quick Install prepares the selected tool through its cataloged installation path; third-party downloads, provider login, optional components, and upstream installer behavior can still vary. Treat the returned install/inspect result as the source of truth for that Computer, and verify provider authentication separately before reporting the tool ready for work.
+
+Agents should stop after a verified outcome, retain the same Computer across recoverable failures, and distinguish “command installed,” “provider authenticated,” and “task completed.”
+
+Related: [Developer Image](/environment/developer-image), [Git and GitHub](/environment/git-and-github), [Vault](/security/vault), [Errors and recovery](/api-and-sdk/errors), and the Tools section of the [API reference](/api-reference).

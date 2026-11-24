@@ -1,0 +1,149 @@
+---
+title: "Understand API results and errors"
+description: "Distinguish API failures from process results, honor retry guidance, and handle limits, capacity, authorization, and uncertain effects."
+keywords: ["Deepest errors", "UNKNOWN", "query-first", "LIMIT_EXCEEDED", "EXEC_BUSY", "LIFECYCLE_BUSY", "HTTP 409", "HTTP 429"]
+---
+
+Read a Deepest response in two steps: determine whether the operation result is known, then interpret the result of that operation. A transport timeout is not proof that nothing happened, and a successful Exec envelope is not proof that the program exited successfully.
+
+The SDK preserves valid API envelopes and never retries automatically.
+
+## Success and failure envelopes
+
+An illustrative successful Exec reply is:
+
+```json
+{
+  "ok": true,
+  "resource_id": "<COMPUTER_ID>",
+  "retry": "no-retry",
+  "result": {
+    "stdout": "Deepest ready\n",
+    "stderr": "",
+    "exit_code": 0,
+    "timed_out": false,
+    "output_truncated": false
+  }
+}
+```
+
+The ID is the selected object, and the output shown is illustrative. Other operations return their own typed result.
+
+An illustrative Memory refusal is:
+
+```json
+{
+  "ok": false,
+  "resource_id": "<COMPUTER_ID>",
+  "retry": "no-retry",
+  "error": {
+    "code": "LIMIT_EXCEEDED",
+    "message": "See the stable error code and retry disposition.",
+    "limit": { "dimension": "memory", "scope": "account" }
+  }
+}
+```
+
+Branch on the stable code and structured fields, not prose in `error.message`. Optional fields may be absent; absence is not zero or success.
+
+## Three retry dispositions
+
+| Value | Meaning | Safe caller behavior |
+|---|---|---|
+| `safe` | An explicit later retry is permitted for this result | Correct transient conditions, respect any delay, then retry only the needed request |
+| `query-first` | The effect needs observation before another mutation | Query the original object and any task-specific effect; retain the original intent |
+| `no-retry` | Do not replay this completed action or unchanged failed request mechanically | For a failure, correct its cause; for a completed effect, continue from the result |
+
+These are not instructions to build an unlimited retry loop. A success marked `no-retry`, such as Exec or Restore, can already have changed data.
+
+## UNKNOWN is an outcome boundary
+
+The control API uses `UNKNOWN` with HTTP 502 and `retry: "query-first"`. The SDK also produces the same envelope when no valid API result was received, including transport loss or malformed responses; there may be no usable HTTP status in that case.
+
+Preserve the original object ID, operation and creation key when applicable. A Machine read can resolve lifecycle state, but it cannot tell you whether an arbitrary command sent an external request. Inspect that task's effect separately.
+
+A `resource_id` of `request` is a fallback identifier, not a Computer ID. For uncertain Create/Clone/Snapshot, use the original saved input and idempotency key to recover that intent after observation; do not allocate a new intent just because a list is empty.
+
+See [operation-specific recovery](/api-and-sdk/reliability).
+
+## Limits are not all the same error
+
+`LIMIT_EXCEEDED` remains HTTP 409. Its structured `error.limit` can identify:
+
+| Dimension | Scope | What to reconsider |
+|---|---|---|
+| `memory` | Account | Current configured running Memory and new demand |
+| `reserved_intents` | Account | Outstanding undispatched asset creation intents; resolve existing work instead of adding more |
+| `share_records` | Account | Retained Share records, including expired/revoked records until removal |
+| `secret_grants` | Machine | Saved Secret grants on the specific Machine |
+
+Do not promise that deleting/revoking one item instantly frees a particular counter. Observe the current state and follow the relevant lifecycle.
+
+`STORAGE_LIMIT_EXCEEDED` is separate from Memory pressure. An over-limit account can still start an original Computer for cleanup, subject to active eligibility and capacity. See [storage reclaim](/computers/storage-reclaim).
+
+`SANDBOX_NOT_ENABLED` means the account lacks that capability; selecting a smaller Memory size does not fix it. An empty `machine_count_constraints` list does not mean unlimited commercial or platform capacity.
+
+## Command contention
+
+`EXEC_BUSY` uses HTTP 429, `retry: "safe"`, HTTP `Retry-After` and the equal JSON field `error.retry_after_seconds`. The command was not dispatched. Computer/Sandbox Exec, Tools and Desktop setup share command capacity.
+
+Wait at least the supplied interval, let current operations finish, and retry explicitly only if the original request is still needed. Opening more Machines does not multiply the shared slots. This response does not define a general per-minute API quota.
+
+## Lifecycle contention
+
+`LIFECYCLE_BUSY` uses HTTP 429 and `retry: "safe"`. HTTP `Retry-After` equals JSON `error.retry_after_seconds`. The lifecycle action was refused before dispatch, so this response is a known refusal rather than an uncertain effect.
+
+It can occur for Computer Create/Delete/Start/Stop/Resize/Clone, Snapshot Create/Delete/Restore, Storage Reclaim, and Sandbox Create/Delete/Start/Stop. Wait at least the returned interval, then explicitly retry only that action if the original intent is still needed. For Create, Clone or Snapshot Create, retain the same saved request and idempotency key.
+
+Do not replay completed steps in a larger workflow or turn this response into an automatic retry loop. The returned delay is the caller's guidance; it is not a published request-rate allowance or Machine-count entitlement.
+
+## Stable error families
+
+Read the returned retry disposition in every case; the table describes the next investigation, not a replacement retry policy.
+
+| Code | Control API HTTP status | Action |
+|---|---:|---|
+| `UNAUTHORIZED` | 401 | Check the intended credential, session validity and Human-only requirements |
+| `AUTH_UNAVAILABLE` | 503 | Human session could not be checked; retry later according to the response |
+| `NOT_FOUND` | 404 | Check the original ID and Account; do not infer another tenant's assets |
+| `INVALID_REQUEST` | 400 | Correct fields, ranges or identifiers using Reference |
+| `LIMIT_EXCEEDED` | 409 | Inspect dimension/scope and current Resources or object records |
+| `ENTITLEMENT_REQUIRED` | 403 | Read Resources and restore eligibility |
+| `ENTITLEMENT_PENDING` | 409 | Previous expiry/cleanup must settle before redemption |
+| `INVITE_UNAVAILABLE` | 404 | Ask the issuer; invalid/revoked/exhausted/used are deliberately indistinguishable |
+| `SANDBOX_NOT_ENABLED` | 403 | Use an eligible account or a Computer |
+| `IDEMPOTENCY_CONFLICT` | 409 | Recover the original saved request; do not reuse its key for different input |
+| `NOT_RUNNING` | 409 | Observe and explicitly Start the intended Machine if appropriate |
+| `EXEC_BUSY` | 429 | Wait at least the indicated delay; the command was not dispatched |
+| `LIFECYCLE_BUSY` | 429 | The lifecycle action was not dispatched; wait the returned delay and explicitly retry the same still-needed intent, preserving its key where supported |
+| `EXEC_FAILED` | 502 | Inspect the execution failure; do not confuse it with a normal nonzero exit result |
+| `UNKNOWN` | 502 | Query original state and effects before another mutation |
+| `RUNTIME_UNAVAILABLE` | 502 | Preserve the original asset/intent; investigate availability or capacity |
+| `INTERNAL` | 500 | Preserve request context and follow returned retry guidance |
+| `TOOL_NOT_SUPPORTED` | 422 | Check the current catalog and Quick Install eligibility |
+| `TOOL_FAILED` | 502 | Inspect `error.details`, then inspect the tool before retrying installation |
+| `PREVIEW_UNAVAILABLE` | 502 | Confirm the intended Guest service is reachable on its loopback port |
+| `DESKTOP_UNAVAILABLE` | 502 | Re-observe the original Computer and Desktop readiness |
+| `DESKTOP_UNSUPPORTED` | 422 | Check the supported image/desktop prerequisites |
+| `STORAGE_LIMIT_EXCEEDED` | 409 | Clean up authorized data/snapshots and observe account usage |
+| `STOPPED_REQUIRED` | 409 | Obtain intent to interrupt work, then Stop the exact Computer normally |
+| `RESIZE_UNSUPPORTED` | 422 | Inspect supported Memory changes; do not invent a resize mode |
+| `RESOURCE_CONFLICT` | 409 | Resolve the observed dependency; it is distinct from an unknown effect |
+| `STORAGE_RECLAIM_UNSUPPORTED` | 422 | Preserve the disk and use the supported cleanup/support path |
+| `STORAGE_RECLAIM_INSUFFICIENT_SPACE` | 409 | Reclaim needs working capacity; do not delete unrelated assets blindly |
+| `STORAGE_RECLAIM_FAILED` | 502 | Inspect original Computer and storage observations before deciding next action |
+| `VAULT_UNAVAILABLE` | 503 | Secret custody cannot currently be used; do not paste plaintext into the Guest as a workaround |
+
+These statuses describe the control API. Runtime URLs can return their own status pages; for example, a retained expired/revoked Share uses 410, a stopped Machine 409, and an unreachable shared service 503. Diagnose that entry with [Share](/network/share), not by forcing a control-API envelope onto HTML.
+
+## Process results need their own verification
+
+For Exec, inspect `exit_code`, `timed_out`, `output_truncated` and task-specific output. A nonzero exit may still have written files. A known timeout may occur after partial progress. Do not rerun a complete build/deploy/payment sequence because the last message was missing.
+
+For Resize, inspect `disposition`. For Vault, inspect each affected Machine's disposition. For Tools, inspection can return `absent` successfully; installation success does not mean third-party login succeeded.
+
+## What to record for support or an Agent handoff
+
+Keep the operation, timestamp, original object ID, idempotency key where applicable, stable code, retry disposition and a minimal non-secret effect description. Preserve raw failure evidence privately if appropriate.
+
+Exclude Agent Keys, Human tokens, invitation codes, runtime capability URLs, Secret values and sensitive command output. The next action should be a specific read or correction, not “restart everything”.

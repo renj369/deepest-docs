@@ -1,0 +1,218 @@
+---
+title: "Create, find, start and stop a Computer"
+sidebarTitle: "Computer lifecycle"
+description: "Manage a persistent Linux Computer by its stable ID, understand observed states, and distinguish stopping work from deleting its disk."
+keywords:
+  - Deepest Computer lifecycle
+  - create Computer
+  - start stop delete
+  - persistent Linux
+  - rename Computer
+  - stable Computer ID
+---
+
+A Deepest Computer is a persistent Linux environment with a stable product ID. Create starts a new Computer; Stop ends its running processes and retains its disk; Start boots that same disk again. Delete removes the Computer and its attached snapshots.
+
+Use a Computer for a repository, installed development environment, service or desktop that you intend to revisit. For a bounded headless task that can finish and export its results within 24 hours, consider a [Sandbox](/sandboxes/overview).
+
+## Before creating another Computer
+
+You need a signed-in Human session or an Account Agent Key, active running entitlement and enough [Account resources](/concepts/account-resources). A new Computer's Memory must be at least 256 MiB and a multiple of 256 MiB. CPU and Storage are Account resources; the Create request does not take per-Computer CPU or disk sliders.
+
+Read the existing Computer list before creating. Reuse an existing Computer when it is the right environment for the task. Use a new one when you need an independent disk or a separate work environment.
+
+In the Console, open **Machines → Create Machine**, select **Computer** and **Memory**, then choose **Create and start** once. The first-time Home path uses **Set up manually → Create Computer**. Open the resulting Machine detail. The Console retains the request identity while resolving an uncertain result.
+
+## Create through the SDK
+
+Install the [SDK from npm](/api-and-sdk/typescript). These examples run from a trusted local Node.js process using a control API origin and an Account Agent Key.
+
+Choose and save one `DEEPEST_CREATE_KEY` for this creation intent before running the file. Keep the same key and Memory request when recovering that intent; do not generate a new key on each retry.
+
+```javascript
+import { Deepest } from "@deepest/sdk";
+
+function requiredEnv(name) {
+  const value = process.env[name];
+  if (!value) throw new Error("Set " + name);
+  return value;
+}
+function result(reply) {
+  if (!reply.ok) throw new Error(JSON.stringify(reply));
+  return reply.result;
+}
+const deepest = new Deepest({
+  baseUrl: requiredEnv("DEEPEST_API_URL"),
+  apiKey: requiredEnv("DEEPEST_API_KEY"),
+});
+
+const pool = result(await deepest.resources.get());
+const existing = result(await deepest.computers.list());
+console.table(existing);
+
+const ram_mib = 512; // Illustrative small task size, not a plan entitlement.
+if (pool.entitlement.status !== "active") {
+  throw new Error("This Account has no active running entitlement.");
+}
+if (pool.ram_limit_mib - pool.ram_used_mib < ram_mib) {
+  throw new Error("Read the pool and choose how to free or add Memory.");
+}
+
+const created = result(await deepest.computers.create({
+  idempotency_key: requiredEnv("DEEPEST_CREATE_KEY"),
+  ram_mib,
+}));
+console.log(created);
+```
+
+A successful result contains `id`, `display_name`, `ram_mib` and an observed `state`. Save the returned `id`; it is the identifier for every later operation on that Computer. The Account read above is advisory. Concurrent work or platform capacity can still reject Create.
+
+Do not treat an HTTP request being accepted or a local script reaching its end as proof that Linux is ready. Read the Computer and require `state === "running"` before executing work.
+
+## Find and verify the same Computer
+
+Set `DEEPEST_COMPUTER_ID` to the exact ID returned by Create or copied from the Console. Continue in the SDK file above:
+
+```javascript
+const id = requiredEnv("DEEPEST_COMPUTER_ID");
+const computer = deepest.computer(id);
+
+const current = result(await computer.get());
+console.log(current);
+
+if (current.state !== "running") {
+  throw new Error("Inspect the state before running a command.");
+}
+const check = result(await computer.exec({
+  command: "sh",
+  args: ["-lc", "printf 'Deepest Linux ready\\n'; uname -s; pwd"],
+  timeout_ms: 10000,
+}));
+console.log(check);
+if (check.timed_out || check.exit_code !== 0 || check.output_truncated) {
+  throw new Error("The readiness command did not complete as expected.");
+}
+```
+
+The output should include `Deepest Linux ready`, `Linux` and a guest working directory, with exit code zero. This establishes a useful execution path. It does not prove that your own project dependencies or service are ready.
+
+`command` is an executable name or path. Shell operators work only because this example deliberately runs `sh -lc`. See [run commands](/connect/commands) for timeouts, output limits and long-running tasks.
+
+## Rename without changing identity
+
+A display name helps people recognize a Computer. It does not change its ID, disk, connection authorization or lifecycle.
+
+```javascript
+console.log(result(await computer.rename({
+  display_name: "Project development",
+})));
+console.log(result(await computer.get()));
+```
+
+The current contract accepts up to 80 Unicode code points before trimming leading and trailing whitespace. Control characters are rejected. An empty or whitespace-only value clears the label. A clone starts without inheriting its source's display name.
+
+In the Console, use the edit control beside the Computer title. The list and detail read the same server-side name. Keep using the stable ID in automation even when the display name changes.
+
+## Understand observed states
+
+| State | What to do |
+| --- | --- |
+| `running` | The Computer is running. Verify the service or command you intend to use. |
+| `stopped` | Its disk is retained. Start is required for guest execution and connections. |
+| `starting` | Startup has not reached a settled running observation. Query the same ID. |
+| `draining` | A transition is still releasing the running instance. Do not count Memory as released early. |
+| `paused` | Residency can still consume Memory. This observation does not expose a public Pause/Hibernate API. |
+| `unknown` | The platform cannot establish a reliable state. Query the same ID and avoid conflicting mutations. |
+
+A failure envelope with `UNKNOWN` and a successful object whose state is `unknown` are both reasons to resolve the original Computer before making another lifecycle decision. Never interpret either as “missing; create a replacement.”
+
+## Stop and return later
+
+Stop interrupts the Computer's processes, terminals and network connections. Save application work first and obtain authorization to interrupt any work that is not yours.
+
+```javascript
+const stopped = result(await computer.stop());
+console.log(stopped);
+if (stopped.state !== "stopped") {
+  throw new Error("Stop is not yet confirmed; query this same Computer.");
+}
+console.log(result(await deepest.resources.get()));
+```
+
+Once Stop is confirmed, running Memory is released. Files, installed packages and disk-backed application data remain. Unsaved in-memory data, process IDs and TCP sessions do not survive as running execution state.
+
+Later, explicitly Start the same ID:
+
+```javascript
+const started = result(await computer.start());
+console.log(started);
+if (started.state !== "running") {
+  throw new Error("Startup is not yet confirmed.");
+}
+```
+
+This is a cold boot. Reconnect through a freshly obtained SSH endpoint or runtime entry, then verify your application. A service runs after boot only if its own startup configuration starts it.
+
+Closing a browser tab or a Desktop Viewer is not Computer Stop. Conversely, Computer Stop ends access even if a Viewer or Preview tab remains open.
+
+## Choose the operation that matches the goal
+
+| Goal | Action | Consequence |
+| --- | --- | --- |
+| Finish for now, retain environment | Stop | Same ID and disk; running work ends. |
+| Give one workload more or less RAM | [Resize](/computers/resize) | Memory only; inspect `disposition`. |
+| Keep a disk checkpoint before a change | [Create snapshot](/computers/snapshots-and-restore) | Source must be stopped; no saved RAM/process state. |
+| Return this Computer's disk to a checkpoint | [Restore](/computers/snapshots-and-restore) | Replaces later disk changes and starts the same Computer. |
+| Experiment on an independent copy | [Clone](/computers/clone) | Stopped source, new Computer ID, independent subsequent writes. |
+| Reclaim previously deleted storage | [Storage Reclaim](/computers/storage-reclaim) | Requires Stop; preserves current files and retained snapshots. |
+| Discard this Computer permanently | Delete | Removes its disk and attached snapshots. |
+
+Snapshot and Clone are not live-memory forks. An on-platform disk snapshot is not an independent off-platform backup.
+
+## Delete only the exact intended Computer
+
+Deletion is a separate action from Stop and entitlement expiry. Export anything you need, verify the stable ID, and review the attached snapshots first:
+
+```javascript
+console.log(result(await computer.get()));
+console.table(result(await computer.snapshots.list()));
+```
+
+Only after confirming that this Computer and those snapshots should be discarded:
+
+```javascript
+const deleted = result(await computer.delete());
+console.log(deleted);
+const checkDeleted = await computer.get();
+if (checkDeleted.ok || checkDeleted.error.code !== "NOT_FOUND") {
+  throw new Error("Deletion is not confirmed absent; inspect the original ID.");
+}
+```
+
+Successful deletion invalidates the old identity and Computer-scoped access settings. A newly created Computer is a new resource, even if you give it the same display name.
+
+A `RESOURCE_CONFLICT` during deletion can occur after some attached snapshots have already been removed. Deletion is not a promise of transactional rollback across every asset. Inspect the remaining original objects and resolve only dependencies you are authorized to remove.
+
+## Failure and recovery
+
+| Failure | Next step |
+| --- | --- |
+| `ENTITLEMENT_REQUIRED` | Read Resources and recover eligibility. Signing in alone does not supply running resources. |
+| `LIMIT_EXCEEDED` | Inspect `error.limit`; decide using the Account pool rather than blindly reducing every request. |
+| `STORAGE_LIMIT_EXCEEDED` | Clean up retained storage or obtain more capacity; Stop alone does not remove disk usage. |
+| `IDEMPOTENCY_CONFLICT` | You reused a creation key with a different request or source. Recover the original intent before creating a new one. |
+| `NOT_RUNNING` | Read the state. Start the same Computer only if the task requires it and it is eligible. |
+| `RUNTIME_UNAVAILABLE` with `retry=safe` | Wait for the reported infrastructure condition to clear before a deliberate retry. |
+| `UNKNOWN` with `retry=query-first` | Query the original ID and inspect the requested effect before any further mutation. |
+
+After an uncertain Create, inspect the returned resource ID and existing Computers. Preserve the original creation key and exact original Memory request. If recovering via Create is appropriate under its contract, use that same request. Do not make another key merely because a list has no settled result.
+
+After an uncertain Stop, do not immediately issue Start. After an uncertain Delete, query the original ID; `NOT_FOUND` confirms absence when using the same correct Account credentials. After an uncertain Exec, Machine state alone does not prove whether the command ran: inspect its specific result.
+
+The SDK does not retry or restart Machines automatically. See [Errors](/api-and-sdk/errors), [Reliability and recovery](/api-and-sdk/reliability), and the [API Reference](/api-reference) for shared retry rules and exact envelopes.
+
+## Entitlement expiry and retained data
+
+A Computer has no Sandbox-style 24-hour TTL. Its availability still depends on Account eligibility and retention. When running entitlement ends, the platform stops Machines and retains Computer data for the Account's retention period. Recovering eligibility before cleanup allows the same Computer to be started explicitly; it does not silently create a replacement disk or resume old processes.
+
+Use [Account resources](/concepts/account-resources) to read the actual dates and restrictions. Keep a separate copy of irreplaceable work; a disk snapshot does not establish independent disaster recovery.

@@ -1,0 +1,131 @@
+---
+title: "Run Docker and Dev Containers"
+description: "Build and run containers inside a Computer, expose their web ports correctly, and use a repository's development-container configuration."
+keywords: ["Deepest Docker", "Docker Compose", "Dev Containers", "devcontainer.json", "container ports", "remote development"]
+---
+
+The Developer Image includes Docker, Compose, Buildx and the Dev Container CLI. They run inside your existing Computer and use its CPU, memory and disk. A Docker container is not a separate Deepest Machine or a separate Account resource pool.
+
+Use Docker for a project's containerized services or build. Use a Dev Container when the repository defines a reproducible development environment. These are standard tools you control, not additional Deepest orchestration APIs.
+
+## Verify the engine
+
+In the Computer, run:
+
+```bash
+docker version
+docker info
+docker compose version
+docker buildx version
+devcontainer --version
+```
+
+Expect both client and server information from `docker version`. If only the client responds, diagnose the Guest engine before continuing. On the Developer Image the engine is available through the Guest's local Docker socket; do not expose a remote unauthenticated Docker daemon.
+
+For a small explicit smoke check:
+
+```bash
+docker run --rm hello-world
+```
+
+The example downloads a public image if it is not cached. Successful output confirms that this container ran; it does not validate your repository's build. Image retrieval needs working outbound access and an image supporting the Computer's architecture.
+
+## Run a web container and Preview it
+
+The following creates one named example container. Check that the name is unused before running:
+
+```bash
+docker ps -a --filter name=deepest-web-example
+docker run --detach --name deepest-web-example \
+  --publish 127.0.0.1:3000:80 nginx:alpine
+curl --fail --max-time 5 http://127.0.0.1:3000/
+```
+
+Expect the example web server's HTTP response. Then open Deepest [Private Preview](/network/private-preview) for **port 3000**.
+
+The three port locations are distinct:
+
+| Location | Example | Who uses it |
+| --- | --- | --- |
+| Inside Docker container | 80 | The web server process |
+| Inside the Deepest Computer | 3000 | Docker's published port, Preview, or an SSH tunnel |
+| In your browser | Returned Preview URL | The user reviewing the app |
+
+For an application server inside a bridge-network container, listen on the container interface reachable through Docker's mapping, normally `0.0.0.0` **inside that container**. Binding only to the container's own loopback can make the mapping fail. On the Computer side, the explicit `127.0.0.1:3000` mapping is sufficient for Deepest Preview.
+
+That does not mean a service running directly in the Computer must bind to `0.0.0.0`. It can use Guest `127.0.0.1` directly.
+
+The example tag is illustrative. Existing projects should use their declared images and version/digest policy. Docker's official [port-publishing guide](https://docs.docker.com/engine/network/port-publishing/) explains the mapping syntax and relevant engine-version caveats.
+
+## Use a Compose project
+
+Read the repository's `compose.yaml` and instructions first. From its directory:
+
+```bash
+docker compose config
+docker compose up --detach
+docker compose ps
+docker compose logs --tail 100
+```
+
+Review the rendered configuration for ports, volumes, environment references and services before bringing it up. Avoid printing resolved secrets into shared logs.
+
+Confirm each service is ready with its own health check or application request. A container listed as running is not necessarily a ready database or API. Map web ports to the Computer and Preview the mapped port.
+
+When finished with that project:
+
+```bash
+docker compose stop
+```
+
+This stops the project's containers without deleting its volumes. `docker compose down` has different removal effects; options that remove volumes can destroy data. Do not use global prune commands as automatic cleanup.
+
+## Enter a repository's Dev Container
+
+The CLI consumes the existing `.devcontainer/devcontainer.json`. Review that file and its scripts as code that will run with access to your workspace.
+
+From the repository directory inside the Computer:
+
+```bash
+devcontainer up --workspace-folder .
+devcontainer exec --workspace-folder . /bin/sh -lc 'pwd; id'
+```
+
+A successful up reports the container it prepared; exec should show the configured remote workspace and container user. Run the repository's documented build/test command inside that environment. If the project has no Dev Container configuration, follow its normal setup instructions rather than inventing one silently.
+
+The Dev Container CLI is installed. A repository's features, images, downloads, native dependencies, and architecture must still be compatible with the actual Computer; use the project's configuration and CLI output to diagnose incompatibilities. See the official [Dev Container CLI reference](https://github.com/devcontainers/cli) for configuration and commands.
+
+For editor integration, [VS Code Remote SSH](/connect/vscode) can be used to work on the remote Computer, with Microsoft's Dev Containers extension as an additional standard-tool layer. That IDE-specific composition has its own compatibility requirements.
+
+## Lifecycle, storage and security
+
+Stopping a container does not Stop the Computer or release its allocated running memory from the Account pool. Stopping the Computer terminates all running containers; Docker's restart policies and your explicit actions determine what starts after the next cold boot.
+
+Docker images, build caches and local volumes remain on the Computer's disk across a normal Stop/Start. Deleting the Computer deletes those local assets. A disk snapshot is not a live-memory checkpoint and does not automatically make a running database application-consistent.
+
+Treat access to the Guest Docker socket as powerful access to that Computer. Do not Share it, include Account Agent Keys in container images, or assume container boundaries replace Deepest Account/Machine authorization. Add only the narrowly needed [Vault grants](/security/vault) and check whether the application's credential transport is supported.
+
+For the specific example, after you have inspected it:
+
+```bash
+docker stop deepest-web-example
+docker rm deepest-web-example
+```
+
+These commands target only the named example container. They leave pulled images and unrelated containers alone. Close any Preview/Share created for it separately.
+
+## Troubleshoot
+
+| Symptom | Next check |
+| --- | --- |
+| Cannot connect to Docker daemon | Check the Guest engine/socket and user permissions |
+| Image pull fails | Guest DNS/outbound network, registry permission and architecture |
+| Build killed or Computer slows down | Container workload plus all other work compete for the same resources |
+| Container runs but Preview fails | Correct mapping, application listen address inside the container, Computer-side `curl` |
+| Dev Container cannot mount source | Confirm the source exists inside the Computer; local laptop paths are not automatically remote files |
+| Disk remains high after deleting an image | Check other images/volumes/snapshots and follow storage-reclaim guidance |
+| SDK/SSH response lost after start/build | Inspect container state and build output before repeating the operation |
+
+An Agent should inspect existing containers and repository conventions before starting more services. Identify the container/project it owns for cleanup; do not stop another task's services to make a broad script pass.
+
+Related: [Account resources](/concepts/account-resources), [Private Preview](/network/private-preview), [Storage reclaim](/computers/storage-reclaim), and [Developer Image](/environment/developer-image).

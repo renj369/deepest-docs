@@ -1,0 +1,162 @@
+---
+title: "Use Deepest from an Agent or program"
+sidebarTitle: "For agents"
+description: "Read account resources, select an existing or new Computer, execute a verifiable task, and handle uncertain results without replaying effects."
+keywords: ["Deepest Agent", "Agent API", "SDK quickstart", "resource pool", "idempotency", "MCP", "CLI"]
+---
+
+An Agent can operate Deepest through the public API or TypeScript SDK using an account owner's Agent API Key. The key is a strong account-wide credential. It belongs in the trusted caller's secret store, not in a prompt, repository, Guest environment, runtime URL or untrusted tool output.
+
+This is the programmatic alternative to the [human SSH quickstart](/quickstart). It uses the same Account and Machine objects.
+
+## Prepare the caller
+
+The human owner signs in to the configured Console, activates account entitlement if needed, and creates a key through [Agent Keys](/account/agent-keys). The owner supplies the configured control API base URL separately.
+
+The current public SDK is `@deepest/sdk@0.1.0` (MIT). Install it in your client project:
+
+```sh
+npm install @deepest/sdk
+```
+
+Use Node.js 18 or later with ESM. The example below is a `.mjs` file. Set `DEEPEST_API_URL` to the control API URL and provide `DEEPEST_API_KEY` through the caller's secure environment. Do not use a Preview, Share or Viewer origin as the API base.
+
+## Choose the original workspace before creating another
+
+Read Resources and list Computers. Look for a workspace whose purpose matches the task. A display name is a label, not a unique identifier; retain the stable Computer ID.
+
+Prefer the existing workspace when it contains the required repository, installed environment or authorized session. Create another Computer for a genuinely separate persistent workspace. Use a [Sandbox](/sandboxes/overview) for an eligible temporary headless task that can finish and export its results before expiry.
+
+This is a decision based on the user's work. Deepest does not automatically pick a Machine, migrate a project or prioritize one running Computer over others.
+
+## A complete, bounded example
+
+The following program has two explicit modes:
+
+- Set `DEEPEST_COMPUTER_ID` to operate that existing Computer. It starts that Computer if it is stopped.
+- Otherwise provide a **saved** `DEEPEST_CREATE_KEY` for one new creation intent. The example chooses 512 MiB, suitable for this small command, and keeps the key and Memory together.
+
+Do not set both. Obtain authorization for the chosen mode and target before running it. Save the creation intent before the request; a fresh random key on every retry would represent a new Computer.
+
+Save as `deepest-task.mjs`:
+
+```js
+import { Deepest } from "@deepest/sdk";
+
+const {
+  DEEPEST_API_URL,
+  DEEPEST_API_KEY,
+  DEEPEST_COMPUTER_ID,
+  DEEPEST_CREATE_KEY,
+} = process.env;
+
+if (!DEEPEST_API_URL || !DEEPEST_API_KEY) {
+  throw new Error("Set the control API URL and securely supplied Agent Key.");
+}
+if (Boolean(DEEPEST_COMPUTER_ID) === Boolean(DEEPEST_CREATE_KEY)) {
+  throw new Error("Choose one existing Computer ID or one saved creation intent.");
+}
+
+const deepest = new Deepest({
+  baseUrl: DEEPEST_API_URL,
+  apiKey: DEEPEST_API_KEY,
+});
+
+function value(reply) {
+  if (!reply.ok) {
+    throw new Error(JSON.stringify({
+      code: reply.error.code,
+      resource_id: reply.resource_id,
+      retry: reply.retry,
+      retry_after_seconds: reply.error.retry_after_seconds,
+      limit: reply.error.limit,
+    }));
+  }
+  return reply.result;
+}
+
+const pool = value(await deepest.resources.get());
+if (pool.entitlement.status !== "active") {
+  throw new Error("The human owner must restore account eligibility.");
+}
+if (pool.entitlement.expires_at !== undefined &&
+    pool.entitlement.expires_at <= Date.now() + 60_000) {
+  throw new Error("Eligibility does not cover this example's planned work.");
+}
+
+let current;
+if (DEEPEST_COMPUTER_ID) {
+  current = value(await deepest.computers.get(DEEPEST_COMPUTER_ID));
+  if (current.state === "stopped") {
+    current = value(await deepest.computer(current.id).start());
+  }
+} else {
+  if (!DEEPEST_CREATE_KEY) throw new Error("A saved creation intent is required.");
+  const ram_mib = 512; // Example workload choice, not a Plan size.
+  if (pool.ram_limit_mib - pool.ram_used_mib < ram_mib ||
+      pool.storage_status === "over_limit") {
+    throw new Error("Review the pool before creating another Computer.");
+  }
+  current = value(await deepest.computers.create({
+    idempotency_key: DEEPEST_CREATE_KEY,
+    ram_mib,
+  }));
+}
+
+if (current.state !== "running") {
+  throw new Error("Observe the original Computer before any further action.");
+}
+console.log("Computer ID:", current.id);
+
+const computer = deepest.computer(current.id);
+const result = value(await computer.exec({
+  command: "python3",
+  args: ["-c", "import json; print(json.dumps({'sum': sum([2, 3, 5, 7])}))"],
+  timeout_ms: 5000,
+}));
+
+if (result.timed_out || result.output_truncated || result.exit_code !== 0) {
+  throw new Error("Inspect the command result; do not replay other actions.");
+}
+const output = JSON.parse(result.stdout);
+if (output.sum !== 17) throw new Error("The expected result was not observed.");
+console.log("Verified sum:", output.sum);
+```
+
+Run `node deepest-task.mjs` in the trusted local caller. Expect a Computer ID and `Verified sum: 17`. The program leaves the Computer running so it does not stop an existing user's work implicitly.
+
+The preflight arithmetic is explanatory. Other work may consume resources before Create or Start; the server's admission decision is authoritative.
+
+## Verify and finish the user's actual task
+
+For file-changing work, verify the specific file or application result. A running Machine only proves that it is running; it does not prove that a previous command wrote a file, sent an email or completed a deployment.
+
+When the work is complete and the Computer has no ongoing purpose, explicitly Stop the selected ID:
+
+```js
+// Continue with the computer and value defined above.
+// Run only after checking that no workload must continue.
+const stopped = value(await computer.stop());
+console.log(stopped.id, stopped.state);
+```
+
+Stop preserves the disk. Delete needs separate destructive intent. A Computer has no ordinary idle auto-stop; a Sandbox has its own idle policy and fixed hard expiry.
+
+## Handle failures as decisions
+
+- `EXEC_BUSY` and `LIFECYCLE_BUSY` are pre-dispatch refusals. Follow the returned retry timing and retry only the refused action if it is still needed.
+- `UNKNOWN / query-first` means the effect is uncertain. Retain the original ID and request, then observe the original object or task-specific effect before another mutation.
+- For supported create intents, save the idempotency key and reuse that same key with the identical request during recovery; a new key is a new intent.
+- `LIMIT_EXCEEDED` includes a dimension and scope when available; do not treat every limit as Memory or promise that the account can create unlimited Machines.
+- `ENTITLEMENT_REQUIRED` needs current Resources and human action, not a new API Key.
+- A successful Exec can return a nonzero process exit code. Inspect the command result separately from the API envelope.
+
+See [errors](/api-and-sdk/errors) and [retry and idempotency](/api-and-sdk/reliability) for recovery by operation.
+
+## Human boundaries and optional tooling
+
+An Agent can request and observe [human assistance](/desktop/human-assistance). Agent Keys cannot manage Agent Keys, redeem invitations, or call assistance begin/touch/complete. Those seven operations require a current Human session. Wait during human control and re-observe the actual page before continuing.
+
+Deepest does not distribute a public CLI or MCP server. Use standard SSH, the HTTP API, or the TypeScript SDK, and use only documented package and install names.
+
+For browser work, Desktop is available on Computer, but public screenshot/click/DOM/CDP/Playwright operations are not. User-managed tools inside the Computer are a separate path. For all capabilities and exact methods, use [API Reference](/api-reference) together with the task guides.

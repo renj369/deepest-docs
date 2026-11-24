@@ -1,0 +1,216 @@
+---
+title: "Create disk snapshots and restore a Computer"
+sidebarTitle: "Disk snapshots and restore"
+description: "Capture a stopped Computer's disk, verify a restore to the same Computer, and understand what is not saved or rolled back."
+keywords:
+  - Deepest snapshot
+  - disk-only snapshot
+  - restore Computer
+  - snapshot vs backup
+  - RAM snapshot limitation
+---
+
+A Deepest Snapshot records a Computer's disk state. Snapshots are **disk-only**: they do not save RAM, running process IDs, open TCP sessions, or execution state.
+
+Create a snapshot before a change when you may need to return that Computer's disk to an earlier point. Restore replaces its later disk contents and starts the same Computer. Use [Clone](/computers/clone) when you want an independent Computer for an experiment.
+
+Both capture and restore require an explicitly stopped source Computer. Deepest does not silently Stop a running Computer to complete either action.
+
+## What a snapshot preserves
+
+| Item | Snapshot / Restore behavior |
+| --- | --- |
+| Files, installed packages and application data on the captured disk | Captured and restored as disk contents. |
+| RAM, running processes and network sessions | Not captured; Restore cold-boots Linux. |
+| Computer product ID | Restore keeps the existing Computer ID. |
+| Current Memory and Account CPU configuration | Restore uses current configuration and current admission; this is not an old process-memory image. |
+| Account eligibility and API Keys | Current control-plane authorization is not rolled back by a disk snapshot. |
+| Computer SSH authorization and Host Key | Current platform authorization and stable Host Key are retained. |
+| Vault grants and current Secret policy | Current control-plane state is retained; a disk snapshot is not a copy of the Vault. |
+| Data stored directly by the user in guest files | Those files can be captured, including credentials the user chose to place there. |
+
+Keeping current Vault authorization does not erase an old credential that an application itself wrote into a guest file before the snapshot. Review what your application persists.
+
+A Snapshot is attached to one Computer and Account. The public Restore operation uses that Computer's own Snapshot; it does not import an arbitrary disk or attach another Account's Snapshot.
+
+## Prepare the Computer
+
+You need active eligibility, permission to interrupt the Computer and enough Account capacity for the relevant action. Snapshot creation grows retained storage and is blocked when Account Storage is over its product limit.
+
+In the Console, open the Computer, save work and **Stop** it. Open **Settings → Snapshots** and choose **Create snapshot**. To restore a listed snapshot, choose **Restore**, review the warning and confirm **Overwrite and restore**. The interface requires stopped state for capture and restore.
+
+For the examples below, install the [TypeScript SDK](/api-and-sdk/typescript). Provide the configured control API origin, Account Agent Key and exact Computer ID from the Console or a previous successful Create.
+
+```javascript
+import { Deepest } from "@deepest/sdk";
+
+function requiredEnv(name) {
+  const value = process.env[name];
+  if (!value) throw new Error("Set " + name);
+  return value;
+}
+function result(reply) {
+  if (!reply.ok) throw new Error(JSON.stringify(reply));
+  return reply.result;
+}
+const deepest = new Deepest({
+  baseUrl: requiredEnv("DEEPEST_API_URL"),
+  apiKey: requiredEnv("DEEPEST_API_KEY"),
+});
+const id = requiredEnv("DEEPEST_COMPUTER_ID");
+const computer = deepest.computer(id);
+
+console.log(result(await computer.get()));
+```
+
+If it is running, save application work and explicitly Stop:
+
+```javascript
+const stopped = result(await computer.stop());
+if (stopped.state !== "stopped") {
+  throw new Error("Stop is not confirmed. Query this Computer before capturing.");
+}
+```
+
+Do not continue on a failed or uncertain Stop. Applications with consistency requirements should complete their own save, flush or shutdown process before platform Stop.
+
+## Capture and retain the Snapshot ID
+
+Save one unique `DEEPEST_SNAPSHOT_KEY` for this capture intent. Keep it unchanged if the response is lost.
+
+```javascript
+const snapshot = result(await computer.snapshots.create({
+  idempotency_key: requiredEnv("DEEPEST_SNAPSHOT_KEY"),
+}));
+console.log(snapshot);
+
+if (snapshot.computer_id !== id || snapshot.disk_only !== true) {
+  throw new Error("Unexpected snapshot identity or mode.");
+}
+console.table(result(await computer.snapshots.list()));
+console.log(result(await computer.snapshots.get(snapshot.id)));
+```
+
+The result contains a Snapshot `id`, its `computer_id` and `disk_only: true`. Record the ID and what the disk contained at capture time in your own project notes. The exact reference fields live in the [API reference](/api-reference).
+
+Capture leaves the source stopped. Start it explicitly when you are ready to continue work. A list/get verification confirms a retained Snapshot resource; it is not an off-platform backup restore test.
+
+## Restore the same Computer
+
+Restore is destructive to disk changes made after the Snapshot. Export newer work you want to keep before proceeding. Verify both the Computer ID and the selected Snapshot ID.
+
+Set `DEEPEST_SNAPSHOT_ID` to the saved Snapshot ID, then run this only after authorizing the rollback:
+
+```javascript
+const snapshotId = requiredEnv("DEEPEST_SNAPSHOT_ID");
+const selected = result(await computer.snapshots.get(snapshotId));
+if (selected.computer_id !== id) throw new Error("Wrong Computer snapshot.");
+
+const before = result(await computer.get());
+if (before.state !== "stopped") {
+  throw new Error("Explicitly Stop the Computer before Restore.");
+}
+
+const reply = await computer.snapshots.restore(snapshotId);
+if (!reply.ok) {
+  throw new Error(JSON.stringify(reply));
+} else {
+  const restored = reply.result;
+  console.log(restored);
+  if (restored.id !== id || restored.state !== "running") {
+    throw new Error("Query the same Computer; restoration is not confirmed.");
+  }
+}
+```
+
+A successful Restore returns the **same Computer ID in running state**. It uses current configured Memory and current Account admission. The SDK does not issue a separate Start.
+
+<Warning>
+A completed Restore has `retry: "no-retry"`. Replaying it can discard writes made after the first successful restoration. Do not retry it merely because you did not see an application's expected screen.
+</Warning>
+
+Re-obtain runtime entries, reconnect and verify the actual project files and service health. Current SSH and Vault authorization remain current; credentials are not restored to an older authorization state.
+
+## Verify disk behavior with a controlled example
+
+Use a disposable test Computer, or a harmless directory you have explicitly chosen. This demonstration writes only a marker under the guest home directory. It is not a substitute for verifying your actual data.
+
+Before capture, while the test Computer is running:
+
+```javascript
+console.log(result(await computer.exec({
+  command: "sh",
+  args: ["-lc", "mkdir -p \"$HOME/deepest-snapshot-check\"; printf 'before-snapshot\\n' > \"$HOME/deepest-snapshot-check/state.txt\"; cat \"$HOME/deepest-snapshot-check/state.txt\""],
+  timeout_ms: 10000,
+})));
+```
+
+Confirm exit code zero and stdout `before-snapshot`. Stop, create and save the Snapshot as above. Start the same Computer, then deliberately change the marker:
+
+```javascript
+console.log(result(await computer.exec({
+  command: "sh",
+  args: ["-lc", "printf 'after-snapshot\\n' > \"$HOME/deepest-snapshot-check/state.txt\"; cat \"$HOME/deepest-snapshot-check/state.txt\""],
+  timeout_ms: 10000,
+})));
+```
+
+After confirming `after-snapshot`, Stop and restore the selected Snapshot. Read the marker again:
+
+```javascript
+const verification = result(await computer.exec({
+  command: "sh",
+  args: ["-lc", "cat \"$HOME/deepest-snapshot-check/state.txt\""],
+  timeout_ms: 10000,
+}));
+console.log(verification);
+if (verification.exit_code !== 0 ||
+    verification.timed_out ||
+    verification.stdout.trim() !== "before-snapshot") {
+  throw new Error("The expected disk checkpoint was not verified.");
+}
+```
+
+Expected outcome: original Computer ID, running state, and `before-snapshot` from the restored disk. This confirms a disk rollback. The former process was not resumed from RAM.
+
+## Delete a Snapshot you no longer need
+
+Removing a Snapshot discards that recovery point, not the current Computer. Verify the selected Snapshot first and delete only after deciding it is no longer needed.
+
+```javascript
+console.log(result(await computer.snapshots.get(snapshotId)));
+// Run the next line only after confirming this recovery point can be discarded.
+console.log(result(await computer.snapshots.delete(snapshotId)));
+console.table(result(await computer.snapshots.list()));
+console.log(result(await deepest.resources.get()));
+```
+
+Storage decreases only when the platform observes released storage. Other retained assets can still reference the same data. Deleting a Snapshot does not promise an immediate decrease equal to its apparent logical size.
+
+A dependency conflict may prevent deletion. Do not remove unrelated assets or force a dependency chain simply to make the request succeed. Review what must remain recoverable.
+
+Deleting the **Computer** removes its attached snapshots as part of Computer deletion. Export work you need independently before deleting the Computer.
+
+## Recover from failed or uncertain actions
+
+| Symptom / result | Recovery |
+| --- | --- |
+| `STOPPED_REQUIRED` | Save work and Stop the intended Computer, then confirm stopped state before an explicit attempt. |
+| `STORAGE_LIMIT_EXCEEDED` | Inspect Account Storage and retained snapshots. Remove only unneeded data or increase capacity. |
+| `LIMIT_EXCEEDED` during Restore | Restore starts a Computer; current Memory admission must pass. Inspect the Account pool. |
+| `RESOURCE_CONFLICT` | Resolve the reported in-use or unsupported condition. No forced snapshot removal is implied. |
+| Capture returned `UNKNOWN` | Query the reported Snapshot ID or list the source's snapshots. Preserve the same capture key; never create a replacement intent to escape uncertainty. |
+| Restore returned `UNKNOWN` | Query the original Computer, then inspect the actual disk state. Do not replay the rollback automatically. |
+| Delete returned `UNKNOWN` | Query that same Snapshot ID. With the correct Account and Computer, `NOT_FOUND` confirms it is absent. |
+
+For shared retry timing and error semantics, see [Errors](/api-and-sdk/errors) and [Reliability and recovery](/api-and-sdk/reliability).
+
+The Computer being running does not alone prove which disk checkpoint was restored. Use a known project version, marker or application-level check to verify the actual desired result.
+
+## Retention and backup limits
+
+Snapshots consume Account Storage while retained and follow ownership and cleanup of their Computer. Stop does not discard them. Account retention after entitlement expiry does not make snapshots permanent.
+
+Snapshots do not provide RAM capture, live execution forks, cross-Account restore, or an off-node backup guarantee. For independent recovery, keep an authorized external copy of important code and data and test that copy's recovery process.
+
+Continue with [Clone](/computers/clone) for an independent disk experiment, [storage reclamation](/computers/storage-reclaim) for released space, or [lifecycle](/computers/lifecycle) for Stop and Delete semantics.

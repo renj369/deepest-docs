@@ -1,0 +1,203 @@
+---
+title: "Manage Sandbox expiry and idle Stop"
+description: "Read the fixed 24-hour deadline, change idle policy, use Touch deliberately and resume a stopped Sandbox without extending its lifetime."
+keywords:
+  - Deepest Sandbox lifecycle
+  - Sandbox touch
+  - idle timeout
+  - disable idle auto-stop
+  - expires_at
+  - hard TTL
+---
+
+A Sandbox has two independent clocks: an absolute hard expiry and an idle timer.
+
+The hard expiry is fixed at creation plus 24 hours. The default idle timer stops the Sandbox after 30 minutes without recognized activity. Stop, Start, Touch and idle-policy changes do not move the hard expiry.
+
+Use this page when a task needs to run in the background, a Sandbox stopped unexpectedly, or an Agent must decide whether enough time remains for another step.
+
+## Understand the two outcomes
+
+| Event | Running processes | Disk and identity | Can it be started again? |
+| --- | --- | --- | --- |
+| User Stop | End | Retained until original expiry | Yes, before expiry and with eligible resources. |
+| Idle Stop | End | Retained until original expiry | Yes, before expiry and with eligible resources. |
+| Entitlement ends | Normal stopping is enforced | Sandbox still follows its fixed deadline | Only if eligibility returns and the Sandbox has not expired. |
+| Hard expiry | Stop if necessary, then delete | Deleted | No; create a new environment only if the task calls for it. |
+| Explicit Delete | Stop normally if necessary, then delete | Deleted | No. |
+
+The 30-day Computer retention policy does not turn a Sandbox into a 30-day environment. A Sandbox's own absolute expiry still applies.
+
+Deletion enforcement can require confirmation of actual lifecycle work. Do not rely on scheduler delay to continue using an expired Sandbox or retrieve unexported results.
+
+## Read the current policy
+
+Install the [TypeScript SDK](/api-and-sdk/typescript). Set the control API origin, Account Agent Key and exact Sandbox ID from its Create response or the Console.
+
+```javascript
+import { Deepest } from "@deepest/sdk";
+
+function requiredEnv(name) {
+  const value = process.env[name];
+  if (!value) throw new Error("Set " + name);
+  return value;
+}
+function result(reply) {
+  if (!reply.ok) throw new Error(JSON.stringify(reply));
+  return reply.result;
+}
+const deepest = new Deepest({
+  baseUrl: requiredEnv("DEEPEST_API_URL"),
+  apiKey: requiredEnv("DEEPEST_API_KEY"),
+});
+const sandbox = deepest.sandbox(requiredEnv("DEEPEST_SANDBOX_ID"));
+const current = result(await sandbox.get());
+
+console.log({
+  id: current.id,
+  state: current.state,
+  expiresAt: new Date(current.expires_at).toISOString(),
+  approximateRemainingSeconds: Math.max(
+    0, Math.floor((current.expires_at - Date.now()) / 1000)
+  ),
+  idleTimeoutSeconds: current.idle_timeout_seconds,
+  stopReason: current.stop_reason,
+});
+```
+
+`expires_at` is an absolute Unix timestamp in milliseconds. The remaining-time estimate above assumes a reasonably synchronized local clock; the server controls expiry.
+
+When `idle_timeout_seconds` is omitted, idle auto-stop is disabled. Do not turn that absence into zero seconds. `stop_reason` can be `none`, `user`, `idle` or `entitlement`. Expiry normally removes the resource rather than leaving a permanent “expired” Machine record for later recovery.
+
+## Recognized activity is explicit
+
+A foreground Exec call counts as activity while it executes. An explicit Touch records current interaction. Changing idle policy also records interaction.
+
+Background CPU activity, a daemon, an open application or arbitrary network traffic does not automatically prove that the user is actively using the Sandbox. A background build can therefore be stopped by idle policy even while it consumes CPU.
+
+For an authorized background task, explicitly choose an idle policy that matches the task. Do not use an unexplained infinite Touch loop as a substitute for understanding the hard deadline or the user's resource intent.
+
+Foreground Exec remains bounded by hard expiry and Account eligibility. It cannot keep a Sandbox alive indefinitely.
+
+## Adjust idle auto-stop
+
+The API accepts an idle timeout from 60 through 86,400 seconds. This is the idle interval, not a new lifetime.
+
+```javascript
+const changed = result(await sandbox.idle.set({
+  idle_timeout_seconds: 3600,
+}));
+console.log(changed);
+if (changed.idle_timeout_seconds !== 3600 ||
+    changed.expires_at !== current.expires_at) {
+  throw new Error("Unexpected idle policy or deadline.");
+}
+```
+
+This example changes the idle interval to one hour while retaining the same hard expiry. If only 20 minutes remain before hard expiry, a one-hour idle interval does not create another hour of use.
+
+In the Console, open **Settings → Stop when idle**. **Stop after** offers **30 minutes**, **60 minutes** and **Never**; choose **Save settings** to apply the policy. **I'm still using it** explicitly resets idle activity. The SDK/API can express the supported numeric interval directly.
+
+### Disable idle auto-stop
+
+Omit the field in the request:
+
+```javascript
+const disabled = result(await sandbox.idle.set({}));
+console.log(disabled);
+if (disabled.idle_timeout_seconds !== undefined ||
+    disabled.expires_at !== current.expires_at) {
+  throw new Error("Idle disable or fixed expiry was not confirmed.");
+}
+```
+
+Use `{}`, not a guessed `0` or `null` in SDK code. The contract models the field as an optional integer.
+
+This allows a background task to continue without idle-triggered Stop while the Sandbox is otherwise eligible. It still consumes shared Account resources and still expires at the original absolute deadline.
+
+To restore the default idle interval:
+
+```javascript
+console.log(result(await sandbox.idle.set({
+  idle_timeout_seconds: 1800,
+})));
+```
+
+## Touch for a real interaction
+
+```javascript
+const touched = result(await sandbox.touch());
+console.log(touched);
+if (touched.expires_at !== current.expires_at) {
+  throw new Error("The hard expiry must remain unchanged.");
+}
+```
+
+Touch updates recognized activity. It does not Start a stopped Sandbox, restore deleted data or extend lifetime. Read the state before assuming the task is running.
+
+The public result does not expose a new hard expiry or promise a precise future idle-stop timestamp. Use the configured policy and current state; do not invent additional lease fields.
+
+## Resume after idle Stop
+
+Read the same Sandbox. If `state` is stopped and the deadline leaves enough time, Start it deliberately:
+
+```javascript
+const beforeStart = result(await sandbox.get());
+if (beforeStart.state !== "stopped") {
+  throw new Error("Inspect the current state instead of starting again.");
+}
+if (beforeStart.expires_at - Date.now() < 60000) {
+  throw new Error("This example needs more remaining lifetime.");
+}
+
+const started = result(await sandbox.start());
+console.log(started);
+if (started.state !== "running" ||
+    started.id !== beforeStart.id ||
+    started.expires_at !== beforeStart.expires_at) {
+  throw new Error("The original Sandbox restart was not confirmed.");
+}
+```
+
+The same disk remains before expiry, but this is a cold boot. Restart the task from a known checkpoint in files or external storage. Old process IDs and TCP sessions do not resume.
+
+Current Account eligibility, Sandbox access and running Memory must still permit Start. A previous successful Create is not a permanent reservation of capacity.
+
+## End work and verify exported results
+
+Export the result before the deadline and verify the destination. The [Sandbox task guide](/sandboxes/overview) demonstrates a small text export through Exec and explains its output-size boundary.
+
+After export, Stop if you intend to return before expiry, or explicitly Delete the disposable environment:
+
+```javascript
+console.log(result(await sandbox.stop()));
+// Only after verifying the export and deciding to discard this Sandbox:
+console.log(result(await sandbox.delete()));
+```
+
+Stop releases running Memory after confirmation but keeps Storage until deletion/expiry. Both stopped and running Sandboxes remain subject to the same original deadline.
+
+The platform does not automatically copy results to a Computer, push a Git commit, preserve a task transcript or extend the Sandbox because an export is incomplete.
+
+## Diagnose common problems
+
+| Observation | What it means | Next step |
+| --- | --- | --- |
+| Stopped, `stop_reason: "idle"` | Recognized activity did not satisfy the configured idle policy. | Check remaining lifetime; Start if appropriate and adjust policy for authorized background work. |
+| Stopped, `stop_reason: "user"` | An explicit Stop occurred. | Confirm who or what requested it before restarting other work. |
+| Stopped, `stop_reason: "entitlement"` | Account eligibility ended. | Read Resources; recovering eligibility does not extend Sandbox expiry. |
+| `NOT_FOUND` at/after deadline | The temporary asset is no longer available. | Use previously exported results; do not claim the old disk can be resurrected. |
+| `INVALID_REQUEST` on idle policy | The value is outside the accepted range or shape. | Use 60–86,400 seconds, or omit the field to disable idle Stop. |
+| `EXEC_BUSY` | Shared Account Exec capacity rejected the call before dispatch. | Respect the returned retry delay; this rejected call does not count as a successful task interaction. |
+| `LIMIT_EXCEEDED` on Start | The shared pool or another actual limit rejected admission. | Inspect `error.limit` and Resources. |
+| `UNKNOWN / query-first` | A lifecycle or command effect is uncertain. | Query the original Sandbox and concrete task effect before a new mutation. |
+
+A command returning after its requested timeout is not evidence that the Sandbox received more lifetime. Likewise, a successful Touch does not guarantee that a subsequent request will beat the hard deadline.
+
+## Agent planning rules
+
+Read `expires_at` before starting a long step, budget time for export and verification, and retain enough context outside the Sandbox to resume the user's task. Choose a Computer from the outset when work may need more than 24 hours or persistent desktop state.
+
+A Sandbox cannot be renewed or promoted into a Computer, and it does not provide automatic result retention or a Resize operation. A new Sandbox is a new environment; it does not recover the disk of an expired one.
+
+See [Account resources](/concepts/account-resources), [commands](/connect/commands), [Errors](/api-and-sdk/errors), [Reliability and recovery](/api-and-sdk/reliability), and the [API Reference](/api-reference).

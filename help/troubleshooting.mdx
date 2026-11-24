@@ -1,0 +1,101 @@
+---
+title: "Troubleshoot a Deepest task"
+sidebarTitle: "Troubleshooting"
+description: "Find the failed layer, keep the original Machine and request, and use targeted checks for access, resources, SSH, web, desktop, and tools."
+keywords: ["Deepest troubleshooting", "SSH failure", "Preview unavailable", "Desktop reconnect", "Vault", "resource limit", "UNKNOWN"]
+---
+
+Start with the exact Machine ID, current entitlement and the failing entry. A Computer can be running while an application is not listening, a Viewer has expired or a command's outcome is uncertain. Diagnose that specific layer before changing lifecycle.
+
+If the last mutation returned `UNKNOWN`, preserve its original ID and intent. Follow [query-first recovery](/api-and-sdk/reliability) before another write.
+
+## Sign-in, activation, and credentials
+
+| Symptom | Check | Recovery |
+|---|---|---|
+| Signed in but cannot create | Resources entitlement and actual Memory/Storage | Activate/restore eligibility; sign-in alone grants no compute |
+| Invitation cannot be used | Stable code, current entitlement, intended account | See [access and retention](/account/access-and-retention); do not guess whether an unavailable code was invalid or consumed |
+| Agent Key gets 401 | Correct control origin, intended key, revocation, operation identity | Test Resources; use a Human session for the seven Human-only methods |
+| Human session check is unavailable | `AUTH_UNAVAILABLE` and current session | Retry the read after the identity service recovers; do not replace Machines |
+
+Signing out does not revoke an Agent Key. A runtime URL cannot authenticate the control API.
+
+## Machine and resource problems
+
+Read Resources and the original Computer/Sandbox. Do not add reserved/pending counts again to totals that already include them, or turn an omitted network/resident observation into zero.
+
+| Symptom | Meaning and next step |
+|---|---|
+| `LIMIT_EXCEEDED` | Inspect dimension/scope; Memory, outstanding intents, Share records and Secret grants are different limits |
+| `STORAGE_LIMIT_EXCEEDED` | Clean only authorized data and snapshots; original Computer Start remains a cleanup path subject to eligibility/capacity |
+| Guest disk looks free but account usage remains high | Snapshots/copies may retain allocation; follow [reclaim](/computers/storage-reclaim) and read actual account usage |
+| Resize says `restart_required` | The requested running change has not been applied; inspect current size and plan an explicit interruption |
+| Snapshot/Clone/Reclaim says `STOPPED_REQUIRED` | Stop the correct Computer normally after deciding to interrupt its work |
+| `RUNTIME_UNAVAILABLE` with apparent account room | Platform capacity or availability is separate from entitlement; preserve the existing Machine/intent |
+| Sandbox disappeared after expiry | Hard TTL deletes it; touch/idle-disable/Stop do not extend lifetime, and results are not automatically exported |
+
+Use [the resource decision examples](/concepts/account-resources) and [Machine choice](/concepts/choose-a-machine).
+
+## SSH, SFTP, and IDE connections
+
+Obtain a fresh endpoint from the original running Computer with an authorized public key. Use the returned user, host and port; keep the private key local.
+
+- `Permission denied (publickey)`: match the private key selected with `-i` to the public key authorized on this Computer.
+- Timeout/refused connection: check Machine state, entitlement and current endpoint before editing keys.
+- Changed Host Key: do not disable checking or delete known-host entries blindly. Verify the original Computer and endpoint through a trusted path.
+- SFTP works but VS Code fails: the standard SSH path is working; check the IDE's remote prerequisites, architecture, disk and extension output.
+- A local forwarded port cannot be reached: verify the service inside the Computer first, then the local bind and chosen local port.
+
+Detailed procedures: [SSH](/connect/ssh), [SFTP](/connect/sftp), [port forwarding](/connect/port-forwarding), [VS Code](/connect/vscode).
+
+## Preview and Share
+
+First check the application inside the Computer. For a harmless health endpoint on the port you intentionally selected:
+
+```sh
+curl --show-error --max-time 5 http://127.0.0.1:<APP_PORT>/<HEALTH_PATH>
+```
+
+Replace both placeholders. A 404 may mean the chosen path is absent even though the service is reachable; use the application's documented health path.
+
+Then open the exact URL returned by Preview or Share. A successful Share creation does not prove that the app is ready.
+
+| Runtime symptom | Check next |
+|---|---|
+| Private Preview unavailable | Correct port and a reachable Guest loopback HTTP listener |
+| Share 503 | App not reachable/ready; start the intended service and retry the same valid link |
+| Share 409 | Computer stopped; opening the link does not Start it |
+| Share 410 | Read the page's expired/revoked distinction; use a newly authorized link if appropriate |
+| Share 403 | Owner's account eligibility may be inactive |
+| Share 404 | Missing/deleted record or no longer retained metadata; do not assume it was merely stopped |
+| App login behaves differently | Check forwarding limitations for Cookie/Authorization/Referer and app protocol requirements |
+
+Use [Preview](/network/private-preview) for private work and [Share](/network/share) for intended anonymous access. Never paste those capability URLs into public diagnostics.
+
+## Desktop and human assistance
+
+A Viewer is an access session to the same Computer. Reopen it from the signed-in Computer page when a short-lived entry expires. Closing the Viewer does not itself stop Chromium, its apps or the Computer.
+
+If Desktop is unavailable, inspect the original Computer and [desktop prerequisites](/desktop/overview). A new Viewer is preferable to restarting the whole Computer when only the access session has ended.
+
+If assistance returns to `agent`, inspect the actual browser page before continuing. Idle return, request expiry and reconnect are not proof that login, OAuth or 2FA succeeded. An Agent Key cannot call the human input signals. See [human assistance](/desktop/human-assistance).
+
+## Tools, Docker, and outbound requests
+
+An Agent tool's installed command is not the same as a logged-in third-party account. Inspect the tool, read its outcome/reason and use the returned launch command.
+
+For download failure, check Guest DNS and a harmless public HTTPS request before reinstalling. For Docker errors, separate daemon availability, permissions, image architecture, Memory and Storage. See [tools](/environment/agent-tools), [Docker](/environment/docker-and-dev-containers) and [networking](/network/outbound-and-bandwidth).
+
+## Vault
+
+Read the Secret's metadata and the Machine's grants. Confirm the exact allowed host, placeholder environment name, HTTPS usage and TLS verification.
+
+A grant can require an explicit restart; do not paste the real value into the Guest to bypass that result. Rotation/revocation affects subsequent connections according to disposition, so reconnect the client when needed. A host mismatch is a policy failure, not a reason to broaden hosts indiscriminately.
+
+See [the complete Vault flow](/security/vault). Metadata cannot recover a lost raw Secret.
+
+## Report a problem with useful evidence
+
+Provide the operation or user action, selected Machine ID, timestamp, stable error code, retry disposition, and what you observed before and after. Include only the minimum relevant output. State whether the problem is in the control API, SSH, Guest application, runtime URL or third-party provider.
+
+Redact API keys, Human tokens, invitation codes, runtime links, raw Secret values and private browser data. Preserve the original asset while the outcome is uncertain; do not delete it to make a reproduction simpler.

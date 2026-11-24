@@ -1,0 +1,192 @@
+---
+title: "Run a task in a Sandbox"
+description: "Create a temporary headless Linux environment, execute a bounded task, export its result and clean up before the fixed 24-hour expiry."
+keywords:
+  - Deepest Sandbox
+  - temporary Linux environment
+  - headless Agent task
+  - Sandbox result export
+  - 24-hour TTL
+---
+
+A Deepest Sandbox is a temporary headless Linux environment for a bounded build, test or experiment. It shares its Account's Memory, CPU, Storage and network resources with Computers.
+
+A Sandbox has a fixed **24-hour lifetime from creation**. It defaults to Stop after 30 minutes without recognized activity. You can change or disable idle Stop, but cannot extend the hard expiry. Export any needed result before that deadline.
+
+## Choose the right environment
+
+Use a Sandbox when the task can finish and move its useful output elsewhere within its remaining lifetime. It is useful for trying uncertain dependencies or keeping a short experiment out of a long-lived project environment.
+
+Use a [Computer](/computers/lifecycle) when the work needs a persistent identity, long-term disk retention, Desktop or human assistance, platform SSH, or a longer running service.
+
+A Sandbox cannot be promoted into a Computer, and Deepest does not retain a result bundle after the Sandbox is deleted. Files you export are not automatically trusted, executed or merged into another project.
+
+## Check eligibility and available resources
+
+Your Account must have active running entitlement and `sandbox_enabled: true`. Registration alone does not enable Sandboxes. Read the actual Account response rather than assuming access from a price label or invitation description.
+
+In the Console, open **Machines → Create Machine**, select **Sandbox** and **Memory**, then choose **Create and start**. Open **Command** on the resulting Sandbox. The detail shows its absolute expiry; **Settings** contains **Stop when idle** and **Available secrets**.
+
+For API use, install the supplied [TypeScript SDK](/api-and-sdk/typescript). Run the following from a trusted local process; keep the Account Agent Key out of the Sandbox.
+
+```javascript
+import { Deepest } from "@deepest/sdk";
+
+function requiredEnv(name) {
+  const value = process.env[name];
+  if (!value) throw new Error("Set " + name);
+  return value;
+}
+function result(reply) {
+  if (!reply.ok) throw new Error(JSON.stringify(reply));
+  return reply.result;
+}
+const deepest = new Deepest({
+  baseUrl: requiredEnv("DEEPEST_API_URL"),
+  apiKey: requiredEnv("DEEPEST_API_KEY"),
+});
+const pool = result(await deepest.resources.get());
+console.table(result(await deepest.sandboxes.list()));
+
+if (pool.entitlement.status !== "active" || !pool.sandbox_enabled) {
+  throw new Error("This Account is not currently eligible for Sandbox work.");
+}
+```
+
+A stopped Sandbox can be reused before its existing expiry if it is the right environment and has enough time left. Reusing it does not restart its 24-hour clock.
+
+## Create and record the deadline
+
+Save one unique `DEEPEST_SANDBOX_KEY` for this creation intent. Keep the original key if the result is uncertain.
+
+```javascript
+const ram_mib = 512; // Illustrative size; use what the task needs and the pool permits.
+if (pool.ram_limit_mib - pool.ram_used_mib < ram_mib) {
+  throw new Error("Insufficient observed running Memory.");
+}
+
+const created = result(await deepest.sandboxes.create({
+  idempotency_key: requiredEnv("DEEPEST_SANDBOX_KEY"),
+  ram_mib,
+}));
+console.log(created);
+console.log("Expires at:", new Date(created.expires_at).toISOString());
+
+if (created.state !== "running") {
+  throw new Error("Query this Sandbox before executing a task.");
+}
+const sandbox = deepest.sandbox(created.id);
+```
+
+Success returns an ID, configured Memory, observed state, absolute `expires_at`, idle policy and `stop_reason`. Save the ID and deadline. New Memory values use 256 MiB increments starting at 256 MiB.
+
+`expires_at` is Unix milliseconds, not seconds or a remaining duration. A synchronized local clock can estimate time remaining, but the service enforces the actual deadline.
+
+## Execute a bounded task
+
+The following demonstration writes a small text result in the Sandbox. Replace it with your own authorized build or test after verifying the environment.
+
+```javascript
+const current = result(await sandbox.get());
+const remainingMs = current.expires_at - Date.now();
+if (current.state !== "running" || remainingMs < 60000) {
+  throw new Error("Not enough confirmed running lifetime for this example.");
+}
+
+const task = result(await sandbox.exec({
+  command: "sh",
+  args: ["-lc", "mkdir -p \"$HOME/deepest-sandbox-check\"; printf 'test-result: passed\\n' > \"$HOME/deepest-sandbox-check/result.txt\"; cat \"$HOME/deepest-sandbox-check/result.txt\""],
+  timeout_ms: 10000,
+}));
+console.log(task);
+if (task.exit_code !== 0 || task.timed_out || task.output_truncated) {
+  throw new Error("Inspect the task result before continuing.");
+}
+```
+
+Expected stdout is `test-result: passed` with exit code zero. A successful envelope can still contain a nonzero command exit code, a timeout or truncated output; inspect all of these.
+
+Exec accepts an executable and separate arguments. This example intentionally invokes a shell. The request timeout is capped by the Sandbox's remaining lifetime and Account eligibility. A long timeout cannot make work continue beyond the hard expiry.
+
+Computer and Sandbox Exec calls share Account command capacity. If the service returns `EXEC_BUSY`, the command was not dispatched; use the supplied retry delay before a deliberate retry. See [commands](/connect/commands) and [errors](/api-and-sdk/errors).
+
+## Export a small result to your local project
+
+For a small text result, read it through Exec and save it from your trusted client process. This is an explicit export, not automatic result retention.
+
+```javascript
+import { writeFile } from "node:fs/promises";
+
+const exported = result(await sandbox.exec({
+  command: "sh",
+  args: ["-lc", "cat \"$HOME/deepest-sandbox-check/result.txt\""],
+  timeout_ms: 10000,
+}));
+if (exported.exit_code !== 0 || exported.timed_out || exported.output_truncated) {
+  throw new Error("Do not save an incomplete result as a successful export.");
+}
+
+await writeFile("sandbox-result.txt", exported.stdout, {
+  encoding: "utf8",
+  flag: "wx", // Fail rather than overwrite an existing local file.
+});
+console.log("Saved sandbox-result.txt in this local working directory.");
+```
+
+Verify that local file before deleting the Sandbox. Exec output has a finite retention limit; this method is for small text, not arbitrary large or binary artifact transfer.
+
+For larger results, use an explicitly configured external destination from within the guest, such as your repository or artifact storage, with suitable third-party credentials. Confirm that upload independently. The platform does not invent a destination or automatically mount a persistent Computer's writable disk into the Sandbox.
+
+Do not pass an Account Agent Key into guest commands to make the Sandbox manage the rest of your Account. Use the external controller for platform operations.
+
+## Stop or delete after the task
+
+Stop retains the Sandbox disk only until its original hard expiry and releases running resources once confirmed:
+
+```javascript
+console.log(result(await sandbox.stop()));
+```
+
+If the result is safely exported and the environment is disposable, delete that exact Sandbox:
+
+```javascript
+console.log(result(await sandbox.delete()));
+const absent = await sandbox.get();
+if (absent.ok || absent.error.code !== "NOT_FOUND") {
+  throw new Error("Query the same Sandbox; absence is not confirmed.");
+}
+```
+
+Do not delete before verifying the export. If work is merely paused, Start can reuse the same disk before expiry, subject to current eligibility and pool admission.
+
+## Secrets and isolation
+
+Sandboxes begin without Vault grants. The Account owner or authorized external Agent can grant a particular Secret to a particular Sandbox using the [Vault guide](/security/vault). Allowed hosts and the returned application disposition still matter.
+
+Isolation is not a guarantee that malicious code cannot transmit data it has been given. A Sandbox can access permitted public Internet services. Keep the task's credentials narrow, and treat exported scripts and binaries as untrusted until reviewed.
+
+The Account Key remains a strong Account credential. Vault grant controls and Sandbox expiry do not make that Key safe to embed in untrusted guest code.
+
+## Failure and recovery
+
+| Failure / observation | Next decision |
+| --- | --- |
+| `SANDBOX_NOT_ENABLED` | Read Account eligibility. Use a suitable Computer workflow or obtain an entitlement that enables Sandboxes. |
+| `ENTITLEMENT_REQUIRED` | Recover active eligibility; an existing Sandbox still retains its original expiry. |
+| `LIMIT_EXCEEDED` | Inspect the dimension and shared pool. Parallel Sandboxes do not receive separate quotas. |
+| `NOT_RUNNING` or `stop_reason: "idle"` | Check the absolute deadline and Start the same Sandbox only if enough time remains. |
+| `NOT_FOUND` after expiry | The temporary asset may have been deleted. Recover from the export you made earlier; no automatic result archive is promised. |
+| `UNKNOWN / query-first` | Query the original Sandbox and inspect the command's actual effect. Keep the original creation intent. |
+| Truncated output | Do not call it a complete export. Use an appropriate artifact-transfer workflow before expiry. |
+
+For shared retry timing and error semantics, see [Errors](/api-and-sdk/errors) and [Reliability and recovery](/api-and-sdk/reliability).
+
+A running Sandbox does not prove that an uncertain command succeeded. Query the task's concrete output or external result before replaying a command with side effects.
+
+## Platform boundaries
+
+Sandboxes support Create/List/Get/Start/Stop/Delete/Exec, Touch, idle policy, and Vault grants. They do not provide Computer Desktop, human assistance, managed browser/computer-use, SSH, Preview/Share, Snapshot, Clone, Resize, or promotion to a Computer.
+
+You may install ordinary software inside a Linux environment where the task, image and resources permit it. That is distinct from a Deepest-managed Sandbox API capability.
+
+Continue with [Sandbox lifecycle and idle policy](/sandboxes/lifecycle), [Account resources](/concepts/account-resources) and the [API reference](/api-reference).

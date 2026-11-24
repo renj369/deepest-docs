@@ -1,0 +1,169 @@
+---
+title: "Reclaim storage after deleting files"
+description: "Clean up a Computer, stop it explicitly, reclaim reusable storage and verify the Account's measured usage without deleting retained files or snapshots."
+keywords:
+  - Deepest storage reclaim
+  - deleted files still use space
+  - Account storage over limit
+  - snapshot retained blocks
+  - stopped Computer cleanup
+---
+
+Deleting a guest file and freeing Account Storage are related but different events. A retained snapshot can still hold the old data, and the current disk may retain reusable allocation after files are removed.
+
+Storage Reclaim is an explicit operation on a **stopped Computer**. It preserves the Computer ID, current visible files and retained snapshots. It reports observed Account usage before and after the operation.
+
+Use it after authorized cleanup when Resources still shows high Storage usage. It does not enlarge the Account quota, shrink the guest's virtual disk capacity or choose files to delete for you.
+
+## Identify which measurement is full
+
+There are two useful observations:
+
+| Observation | What it tells you |
+| --- | --- |
+| Guest `df` and `du` | Filesystem space and visible files inside this Computer. |
+| `resources.get()` | Storage attributed to the Account, including other Machines, snapshots and retained disk data. |
+
+A nearly empty directory does not prove the Account is below its Storage limit. A snapshot can retain deleted content. Another Computer can also be writing while you perform cleanup.
+
+When the Account is over its product Storage limit, new growth such as Create, Clone and Snapshot is refused. An existing Computer can still be started for cleanup when it has valid running entitlement and passes the other Start checks. Reclaim itself is permitted while over the product limit.
+
+If the guest is reporting I/O errors or cannot safely start, preserve the original Computer and ask support to inspect it. Do not repeatedly fill, rewrite or delete unrelated data to force a storage counter to move.
+
+## Inspect and clean up inside the intended Computer
+
+Use an existing authorized SSH connection or the Computer's command view. The following commands only inspect the guest:
+
+```bash
+df -h
+du -h --max-depth=1 "$HOME"
+```
+
+Review the files, build caches and artifacts before removing anything. Use the relevant application's cleanup command when it owns the data. For a single file that you have explicitly decided to remove:
+
+```bash
+rm -- '<PATH_YOU_HAVE_REVIEWED>'
+```
+
+Replace the quoted placeholder with the exact reviewed file path. Do not copy a broad recursive deletion command merely to reduce usage.
+
+If the guest supports discard, `fstrim` can tell the disk which filesystem blocks are unused:
+
+```bash
+command -v fstrim
+fstrim -av
+```
+
+Run this inside the Computer with appropriate guest permissions. Availability, filesystem support and permissions can vary. A missing or unsupported command is a reason to inspect the environment, not to run host-side commands. The bytes printed by `fstrim` are not an Account quota credit; Resources is still the observation to check.
+
+Review retained snapshots separately. If a snapshot must remain recoverable, keep it and accept that its data continues to count. Use [snapshot deletion](/computers/snapshots-and-restore) only for explicitly unneeded recovery points.
+
+## Stop, reclaim and observe
+
+In the Console, **Stop** the Computer, then open **Settings → Advanced → Reclaim disk space** and choose **Reclaim deleted space**. The completed action displays Account Storage usage before and after.
+
+For API or Agent use, install the [TypeScript SDK](/api-and-sdk/typescript). Supply the configured control origin, Account Agent Key and exact Computer ID in a trusted local process.
+
+```javascript
+import { Deepest } from "@deepest/sdk";
+
+function requiredEnv(name) {
+  const value = process.env[name];
+  if (!value) throw new Error("Set " + name);
+  return value;
+}
+function result(reply) {
+  if (!reply.ok) throw new Error(JSON.stringify(reply));
+  return reply.result;
+}
+const deepest = new Deepest({
+  baseUrl: requiredEnv("DEEPEST_API_URL"),
+  apiKey: requiredEnv("DEEPEST_API_KEY"),
+});
+const computer = deepest.computer(requiredEnv("DEEPEST_COMPUTER_ID"));
+
+console.log(result(await computer.get()));
+console.log(result(await deepest.resources.get()));
+```
+
+After saving work and authorizing the interruption, continue:
+
+```javascript
+const stopped = result(await computer.stop());
+if (stopped.state !== "stopped") {
+  throw new Error("Query the same Computer; Stop is not confirmed.");
+}
+
+const reclaimed = result(await computer.storage.reclaim());
+console.log({
+  outcome: reclaimed.outcome,
+  accountBeforeBytes: reclaimed.storage_used_before_bytes,
+  accountAfterBytes: reclaimed.storage_used_after_bytes,
+  accountNetDecreaseBytes:
+    reclaimed.storage_used_before_bytes - reclaimed.storage_used_after_bytes,
+});
+const poolAfter = result(await deepest.resources.get());
+console.log({
+  storageUsedBytes: poolAfter.storage_used_bytes,
+  storageLimitBytes: poolAfter.storage_limit_bytes,
+  storageStatus: poolAfter.storage_status,
+  advice: poolAfter.storage_advice,
+});
+```
+
+No additional request body is needed. The SDK maps directly to the Computer's reclaim endpoint. The Computer remains stopped; Start is a separate decision.
+
+Do not continue this sequence if Stop or Reclaim returns `UNKNOWN`. Query first as described below.
+
+## Interpret the result correctly
+
+The outcome is `completed` or `no_change`.
+
+- `completed` means the supported reclamation completed. It does not promise a fixed number of freed bytes.
+- `no_change` is a confirmed no-change outcome, not an instruction to delete more files automatically.
+- Both usage fields are **Account** observations, not the logical size of this one disk.
+- Retained snapshots can prevent a decrease. Other Machine writes can leave total usage unchanged or even increase it.
+- The current `storage_status` comes from a fresh Resources read.
+
+For example, if Account usage changes from 900 MB to 700 MB, that is an observed 200 MB net decrease across the Account during the operation. It is not a universal compression ratio or a promise for another Computer.
+
+If the Account remains over its limit, decide whether more disposable data or snapshots can be removed, whether another Machine owns the usage, or whether more entitlement is needed. Do not silently discard recovery points.
+
+## Verify files and restart deliberately
+
+After a successful reclaim, read the same Computer and verify its stopped state. If continuing work is appropriate, Start that exact ID:
+
+```javascript
+const started = result(await computer.start());
+if (started.state !== "running") {
+  throw new Error("Query the same Computer before accessing the guest.");
+}
+```
+
+Reconnect and verify a known retained file, repository revision or application health check. A successful reclaim is expected to preserve current visible disk contents. The restart is a cold boot; previously running processes do not resume from RAM.
+
+If the work is finished, leaving the Computer stopped keeps its disk while releasing running Memory. Reclaim does not require starting it solely to keep its files.
+
+## Failure and recovery
+
+| Result | What to do |
+| --- | --- |
+| `STOPPED_REQUIRED` | Save work, explicitly Stop and confirm stopped state. |
+| `RESOURCE_CONFLICT` | Another relevant operation or dependency must be resolved. Query the original objects before another attempt. |
+| `STORAGE_RECLAIM_UNSUPPORTED` | This disk layout does not support the operation. Keep the original disk; ask support for the supported path. |
+| `STORAGE_RECLAIM_INSUFFICIENT_SPACE` | The operation needs temporary workspace. Check Resources and consider authorized cleanup or more capacity. Repeating unchanged will not create space. |
+| `STORAGE_RECLAIM_FAILED` | The known failure preserves the original disk. Ask support to investigate; do not substitute destructive manual storage operations. |
+| `RUNTIME_UNAVAILABLE` with `retry=safe` | Infrastructure or a required tool is unavailable. Retry deliberately when that condition is resolved. |
+| `UNKNOWN` with `retry=query-first` | Query the original Computer and Account usage before deciding on another mutation. |
+
+For shared retry timing and error semantics, see [Errors](/api-and-sdk/errors) and [Reliability and recovery](/api-and-sdk/reliability).
+
+For an uncertain result, retain the Computer ID and the failure envelope. Re-read the Computer and Resources. If the data path remains uncertain, stop at that boundary and have support inspect the original resource. Do not create a replacement Computer and claim the old data has been recovered.
+
+## Agent guidance and boundaries
+
+An Agent should separate three decisions: **what the user permits it to delete**, **whether it may interrupt the Computer**, and **whether reclaim has actually changed Account usage**. Reclaim does not itself authorize the first two.
+
+Prefer observed Account usage over a guessed sum of directory sizes. Never treat an absent observation as zero, or a failed cleanup as permission to force-delete a Computer. Keep exact resource IDs throughout.
+
+Storage Reclaim is available for Computers, not Sandboxes. It does not provide automatic file cleanup, disk shrink, or an independent backup. See [Account resources](/concepts/account-resources), [snapshots](/computers/snapshots-and-restore), [lifecycle](/computers/lifecycle) and the [API reference](/api-reference).

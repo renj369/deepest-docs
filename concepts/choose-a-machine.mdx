@@ -1,57 +1,86 @@
 ---
 title: "Choose a Computer or a Sandbox"
-description: "Choose the right lifetime and public access paths for a task, and understand what each Machine type preserves."
+description: "Choose the right lifetime, plan eligibility, and public access paths for your task, and understand what each Machine preserves."
 keywords: ["Deepest Computer vs Sandbox", "persistent Linux", "temporary environment", "24 hour TTL", "headless", "resource pool"]
 ---
 
-Choose a **Computer** for a workspace you expect to return to, a service that must continue running, SSH or IDE work, a browser session, a desktop, or a task that may exceed 24 hours. Choose a **Sandbox** for an isolated temporary headless task when the account has Sandbox entitlement and you can finish and export results before expiry.
+Deepest provides two Machine types built on the same Account resource pool: **Computers** for durable workspaces and **Sandboxes** for short-lived, isolated headless tasks.
 
-Both are Linux environments in the same Account resource pool. They are different product lifetimes and access surfaces, not separate resource allowances.
+<CardGroup cols={2}>
+  <Card title="Persistent Computer" icon="server" href="/computers/lifecycle">
+    Keep your disk, repositories, IDE access, Desktop, Preview, and Share links across sessions. Available on all commercial Beta plans (Starter, Pro, Max 16, Max 32).
+  </Card>
+  <Card title="Temporary Sandbox" icon="box" href="/sandboxes/overview">
+    Headless task environment with a fixed 24-hour hard lifetime and default 30-minute idle Stop. Available on Pro, Max 16, and Max 32 (excluded on Starter).
+  </Card>
+</CardGroup>
 
-## Compare the current public surfaces
+Both Machine types draw Memory, shared CPU (`shared_cpus`), Storage, and outbound network Fair Use from the same Account pool. Choosing one over the other changes lifetime and public entry points—not resource isolation or dedicated CPU guarantees.
 
-| Need | Computer | Sandbox |
-|---|---|---|
-| Keep the workspace beyond 24 hours | Yes, subject to account eligibility and retention | No; fixed 24-hour hard lifetime |
-| Idle behavior | No ordinary idle auto-stop | Defaults to Stop after 30 minutes of inactivity; configurable |
-| Stop then Start | Same ID and disk, cold boot | Same ID and disk while unexpired; expiry is unchanged |
-| API Exec | Yes | Yes, additionally bounded by hard expiry |
-| Standard SSH, SFTP, port forwarding | Public Computer SSH entry | No public Sandbox SSH entry |
-| VS Code Remote SSH | Standard connection path through Computer SSH | No supported public Sandbox connection path |
-| Desktop and human assistance | Yes | No managed visual entry |
-| Private Preview and Share | Yes, HTTP/WebSocket | Not available for Sandboxes |
-| Tools Quick Install | Computer tool catalog and install/inspect | No Sandbox Quick Install endpoint |
-| Memory Resize | Supported according to disposition | Size selected at creation; no Resize endpoint |
-| Disk snapshots, restore, clone, reclaim | Public Computer operations with their stated prerequisites | No equivalent Sandbox operations |
-| Vault | Explicit per-Computer grants | Explicit per-Sandbox grants; starts with none |
-| Automatic result export | No implicit cross-Machine synchronization | No; export selected results before expiry |
+## Compare public capabilities
 
-These are product entry-point boundaries. They do not mean Linux cannot run software in a Sandbox. Installing your own GUI or server does not create an official Deepest Desktop, SSH or sharing API for it.
+| Capability | Computer | Sandbox |
+| --- | --- | --- |
+| Plan availability | Starter, Pro, Max 16, Max 32 | Pro, Max 16, Max 32 (`sandbox_enabled: true`; **disabled on Starter**) |
+| Maximum retained count | Counts toward plan `persistent_computers` limit (**50 / 500 / 1,000 / 1,000**; Stopped still counts until Delete) | Separate from `persistent_computers` limit |
+| Workspace lifetime | Persistent until deleted (subject to active entitlement and 30-day retention) | Fixed **24-hour hard lifetime** from creation; cannot be extended |
+| Idle behavior | No ordinary idle auto-stop | Auto-stops after 30 minutes of inactivity (configurable or disableable within 24h) |
+| Stop then Start | Same ID and disk, cold boot | Same ID and disk while unexpired; original expiry unchanged |
+| API `exec` | Yes | Yes, capped by hard expiry |
+| SSH, SFTP, port forwarding, VS Code | Yes, standard OpenSSH entry | No public SSH entry |
+| Desktop & human assistance | Yes | No managed visual entry |
+| Private Preview & 24h Share | Yes, HTTP/WebSocket | Not available |
+| Tools Quick Install | Supported catalog tools | No Sandbox Quick Install endpoint |
+| Memory Resize | Live grow when supported; stopped Resize otherwise | Size fixed at creation; no Resize endpoint |
+| Disk snapshots, restore, clone, reclaim | Yes, on stopped Computer | Not available |
+| Vault Secrets | Explicit per-Computer grants | Explicit per-Sandbox grants; starts with none |
+| Automatic result export / promotion | No cross-Machine sync | No; export results before 24h expiry (no promotion to Computer) |
 
-## Work through the choice
+<Note>
+  These are platform entry-point boundaries, not Linux restrictions. Installing your own web server or GUI software inside a Sandbox does not create a Deepest SSH, Desktop, Preview, or Share API for it.
+</Note>
 
-**A repository used every day:** reuse or create a Computer. Keep the Git working tree and installed environment on that disk. Stop it when no work needs to run; Start the same ID later. If the task now needs more Memory, evaluate [Resize](/computers/resize) before moving the project to another Machine.
+## Decision scenarios
 
-**A one-off test of an untrusted dependency:** an eligible Sandbox may fit. Grant only the specific credential required, if any, and export only selected results to an authorized durable destination. Do not automatically execute exported scripts or merge them into a trusted repository.
+<AccordionGroup>
+  <Accordion title="A repository or environment you return to daily" defaultOpen>
+    **Choose a Computer.** Keep the Git working tree, Docker containers, and installed tools on its persistent disk. Stop it when idle to release running Memory without losing files, and Start the same ID later. If the workload needs more RAM, evaluate [Memory Resize](/computers/resize) before creating another Machine.
+  </Accordion>
 
-**A browser login that needs a person:** use a Computer with [Desktop and assistance](/desktop/human-assistance). A user-run browser automation tool can work in that Linux environment, but Deepest does not expose a platform browser-control API.
+  <Accordion title="A one-off test of untrusted dependencies or generated code">
+    **Choose an eligible Sandbox** (Pro or Max). Grant only the narrowest Vault secret needed, if any, and export selected results explicitly before the 24-hour deadline. Treat exported scripts or binaries as untrusted until reviewed—do not automatically execute them or merge them into another Computer.
+  </Accordion>
 
-**Parallel work:** first read [Resources](/concepts/account-resources). Two Machines compete for the same shared CPU allowance and both consume running Memory. Separate environments can help isolation and dependency differences; creating more does not make the account larger.
+  <Accordion title="A browser workflow requiring login, OAuth, or human takeover">
+    **Choose a Computer.** Use [Desktop and human assistance](/desktop/human-assistance). You can run user-managed browser automation tools inside Linux on that Computer, while Deepest coordinates human sign-in handoff without exposing a platform browser-control API.
+  </Accordion>
 
-**A job expected to run for 30 hours:** use a Computer with enough entitlement time and resources. Disabling Sandbox idle Stop, calling touch, or restarting a Sandbox cannot extend its 24-hour hard expiry.
+  <Accordion title="Parallel builds or multi-agent tasks">
+    **Read [Account resources](/concepts/account-resources) first.** Two running Machines share the Account's `shared_cpus` budget and both consume running Memory. Separate Machines isolate files and dependencies cleanly, but creating more Machines does not multiply total CPU cores or network bandwidth.
+  </Accordion>
 
-## Understand persistence and copies
+  <Accordion title="A job that may run longer than 24 hours">
+    **Choose a Computer** with sufficient entitlement duration. Disabling Sandbox idle auto-stop, calling `touch()`, or restarting a Sandbox never extends its fixed 24-hour `expires_at` deadline.
+  </Accordion>
+</AccordionGroup>
 
-A Computer's disk persists across Stop/Start; RAM and active processes do not. A Sandbox's disk persists across an early Stop/Start only until its original expiry. The account's Computer retention period must not be interpreted as extra Sandbox lifetime.
+## Persistence and copies
 
-A [disk snapshot](/computers/snapshots-and-restore) contains no RAM. A [clone](/computers/clone) requires a stopped Computer source and creates a new Computer with independent platform identity and authorization. Clone and Snapshot are disk operations; they do not provide a live-memory fork.
+- A Computer's disk survives Stop/Start; RAM and active processes end on Stop.
+- A Sandbox's disk survives an early Stop/Start only until its original 24-hour hard expiry. Account Computer retention (30 days after entitlement loss) never extends a Sandbox's 24-hour lifetime.
+- A [disk snapshot](/computers/snapshots-and-restore) contains no RAM or process state. A [clone](/computers/clone) requires a stopped Computer source and creates a separate Computer with a fresh identity, SSH Host Key, and no inherited SSH, Share, or Vault grants. Neither provides a live-memory fork.
+- Nothing automatically synchronizes files, volumes, browser profiles, or credentials across Machines. Move artifacts explicitly via Git, SFTP, or application-level export.
 
-Nothing automatically synchronizes files, writable volumes, browser profiles or credentials across Machines because they share an account. Choose an explicit transfer or Git workflow when moving results.
+## Inspect before acting
 
-## What to inspect before acting
+Before creating or starting work, call `resources.get()` and check:
+- `entitlement.status` (`active`, `none`, or `retention`) and optional `expires_at`
+- Available Memory (`ram_limit_mib - ram_used_mib`) and `storage_status`
+- `sandbox_enabled` and `machine_count_constraints` (`persistent_computers`)
+- Existing Machines via `computers.list()` / `sandboxes.list()`, plus `expires_at` and `stop_reason` on any existing Sandbox
 
-Read the current Resources reply: entitlement status and optional expiry, available Memory, Storage status, `sandbox_enabled`, and observed network information. List the existing Machines before choosing a new ID. For an existing Sandbox, inspect its absolute `expires_at` and current stop reason.
+<Warning>
+  If any observation is `UNKNOWN`, query and resolve the original resource rather than assuming the Machine is stopped, empty, or deleted. On a capacity or count refusal (`LIMIT_EXCEEDED`), inspect `error.limit` and adjust your plan instead of looping through new creation keys.
+</Warning>
 
-If either observation is unknown, resolve it rather than guessing that the Machine is stopped, empty or free. On a capacity refusal, change the plan of work or wait for capacity; do not loop through new creation keys.
-
-Next: [create a Computer](/quickstart), [operate through an Agent](/for-agents), or [run a Sandbox task](/sandboxes/overview).
+Next: [create a Computer](/quickstart), [operate from an Agent](/for-agents), or [run a Sandbox task](/sandboxes/overview).

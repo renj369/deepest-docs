@@ -24,13 +24,15 @@ An idempotency key identifies that supported creation intent; it is not a univer
 
 Never use “the request timed out” as evidence that the original Computer is gone, a Secret change failed, or a command did not run.
 
-## Retry a refused lifecycle action
+## Retry a refused action (`EXEC_BUSY`, `LIFECYCLE_BUSY`, `RATE_LIMITED`)
 
-`LIFECYCLE_BUSY` is HTTP 429 with `retry: "safe"`. The action was rejected before dispatch, and HTTP `Retry-After` equals `error.retry_after_seconds`. Wait at least that returned interval, then explicitly retry the rejected action only if the original intent remains needed.
+`LIFECYCLE_BUSY`, `EXEC_BUSY`, and `RATE_LIMITED` all return HTTP `429` with `retry: "safe"`. The action was rejected **before dispatch**, and HTTP `Retry-After` equals `error.retry_after_seconds`. Wait at least that returned interval, then explicitly retry only the rejected step if the original intent remains needed.
 
-This applies to Computer Create/Delete/Start/Stop/Resize/Clone, Snapshot Create/Delete/Restore, Storage Reclaim, and Sandbox Create/Delete/Start/Stop. Keep the exact original target and request. Where the operation supports an idempotency key—Computer or Sandbox Create, Clone, or Snapshot Create—reuse the original saved key; do not allocate a new intent.
+- **`LIFECYCLE_BUSY`:** Applies to Computer Create/Delete/Start/Stop/Resize/Clone, Snapshot Create/Delete/Restore, Storage Reclaim, and Sandbox Create/Delete/Start/Stop. Keep the exact original target and request. Where the operation supports an idempotency key—Computer or Sandbox Create, Clone, or Snapshot Create—reuse the original saved key; do not allocate a new intent.
+- **`EXEC_BUSY`:** Applies to shared Account command capacity (Exec, Tools, Desktop setup).
+- **`RATE_LIMITED`:** Applies to bounded human/public actions such as `invites.redeem`.
 
-For a Stop→Resize→Start sequence, retry only the refused step. Do not repeat a completed Restore, delete data again, or restart the whole workflow. A lost response or `UNKNOWN / query-first` still requires observation; it does not become a known pre-dispatch refusal.
+For a Stop→Resize→Start sequence, retry only the refused step. Do not repeat a completed Restore, delete data again, or restart the whole workflow. A lost response or `UNKNOWN / query-first` still requires observation; it does not become a known pre-dispatch refusal. If Create or Clone fails with `LIMIT_EXCEEDED` (`memory` or `persistent_computers`), do not loop retries—free capacity or delete unneeded Computers first.
 
 ## Recover a creation intent
 

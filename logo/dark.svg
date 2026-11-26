@@ -1,0 +1,31 @@
+<svg xmlns="http://www.w3.org/2000/svg" width="136" height="32" viewBox="0 0 136 32" fill="none">
+  <svg x="0" y="2" width="28" height="28" viewBox="14 14 72 72">
+    <g fill="#FFFFFF">
+      <rect x="43.94" y="16.6" width="12.12" height="1.8" rx="0.9"/>
+      <rect x="35.28" y="21.6" width="29.44" height="1.8" rx="0.9"/>
+      <rect x="26.62" y="26.6" width="46.77" height="1.8" rx="0.9"/>
+      <rect x="18.82" y="31.6" width="62.36" height="1.8" rx="0.9"/>
+      <rect x="18.82" y="35.7" width="8.33" height="3.6" rx="1.8"/>
+      <rect x="18.82" y="40.7" width="16.99" height="3.6" rx="1.8"/>
+      <rect x="18.82" y="45.7" width="25.65" height="3.6" rx="1.8"/>
+      <rect x="18.82" y="50.7" width="29.98" height="3.6" rx="1.8"/>
+      <rect x="18.82" y="55.7" width="29.98" height="3.6" rx="1.8"/>
+      <rect x="18.82" y="60.7" width="29.98" height="3.6" rx="1.8"/>
+      <rect x="18.82" y="65.7" width="29.98" height="3.6" rx="1.8"/>
+      <rect x="26.62" y="70.7" width="22.18" height="3.6" rx="1.8"/>
+      <rect x="35.28" y="75.7" width="13.52" height="3.6" rx="1.8"/>
+      <rect x="43.94" y="80.7" width="4.86" height="3.6" rx="1.8"/>
+      <rect x="72.85" y="36.3" width="8.33" height="2.4" rx="1.2"/>
+      <rect x="64.19" y="41.3" width="16.99" height="2.4" rx="1.2"/>
+      <rect x="55.53" y="46.3" width="25.65" height="2.4" rx="1.2"/>
+      <rect x="51.20" y="51.3" width="29.98" height="2.4" rx="1.2"/>
+      <rect x="51.20" y="56.3" width="29.98" height="2.4" rx="1.2"/>
+      <rect x="51.20" y="61.3" width="29.98" height="2.4" rx="1.2"/>
+      <rect x="51.20" y="66.3" width="29.98" height="2.4" rx="1.2"/>
+      <rect x="51.20" y="71.3" width="22.18" height="2.4" rx="1.2"/>
+      <rect x="51.20" y="76.3" width="13.52" height="2.4" rx="1.2"/>
+      <rect x="51.20" y="81.3" width="4.86" height="2.4" rx="1.2"/>
+    </g>
+  </svg>
+  <text x="35" y="23" fill="#F5F5F5" font-family="Georgia, 'Times New Roman', serif" font-size="22" font-weight="700" letter-spacing="-0.4">Deepest</text>
+</svg>

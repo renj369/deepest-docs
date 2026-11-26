@@ -1,126 +1,103 @@
 ---
 title: "Authenticate Human and Agent requests"
-description: "Use the correct Bearer credential on the control API and understand the seven Human-only operations."
-keywords: ["Deepest authentication", "Bearer token", "Agent API Key", "Clerk session", "Human-only API", "401"]
+description: "Use the right Bearer credential on the Deepest control API and distinguish Agent-eligible operations from Human-only controls."
+keywords: ["Deepest authentication", "Bearer token", "Agent API Key", "Human session", "Human-only API", "401"]
 ---
 
-Deepest accepts two separate control-API identities: an **Agent API Key** issued for the Account, or a **current Human sign-in session** from the configured Console. Both use an HTTP Bearer header, but they are not interchangeable credentials.
+Deepest control API endpoints accept Bearer authentication from two distinct identities: an **Agent API Key** for automated operations, or an **authenticated Human session** from the Web Console. They are not interchangeable.
 
-An authenticated caller still needs authorization for the selected asset and current entitlement where required. Passing authentication does not reserve resources or start a Computer.
+Passing authentication checks identity only—every operation still verifies resource ownership, active entitlement, and capacity.
 
-## Choose the correct credential
+## Choose the right credential
 
-| Credential | Can do | Cannot do |
-|---|---|---|
-| Agent API Key | The 54 Agent-eligible tenant operations, within Account ownership and current policy | Manage Agent Keys, redeem invitations, or submit Human-assistance input signals |
-| Current Human session | The 61 tenant operations for that account, with their normal checks | Gain platform administration or another Account's assets |
-| Preview/Share/Viewer URL | Only the specific runtime entry it grants | Authenticate Account API requests |
-| SSH key | Connect through the authorized Computer SSH path | Act as an Agent API Key or Human session |
+| Credential | Scope & Permissions | Cannot Do |
+| --- | --- | --- |
+| **Agent API Key** | Account-wide automation across Machine lifecycle, Exec, Resources, SSH, Tools, Preview, Share, Desktop, and Vault operations | Manage Agent Keys, redeem invitations, submit human-assistance input signals, or manage billing/admin |
+| **Current Human session** | All public Account operations for the signed-in Account, including Human-only controls | Access another Account or platform administration |
+| **Preview / Share / Viewer URL** | Narrow runtime access to one Guest port or Desktop Viewer | Authenticate any control API endpoint |
+| **SSH key** | Interactive shell, SFTP, and local TCP forwarding on one authorized Computer | Call control API endpoints |
 
-The seven Human-only operations are `agentKeys.list`, `agentKeys.create`, `agentKeys.revoke`, `invites.redeem`, and `computer(id).assistance.begin/touch/complete`.
+### Human-only operations
 
-An Agent may request assistance and read its state. It must not obtain or use a Human token to impersonate the person.
+Only a current Human session (used directly in the [Deepest Console](https://deepest.dev) or via an authorized Human-session client) can invoke these operations:
 
-## Agent SDK client
+- `agentKeys.list`, `agentKeys.create`, `agentKeys.revoke`
+- `invites.redeem`
+- `computer(id).assistance.begin`, `computer(id).assistance.touch`, `computer(id).assistance.complete`
 
-Run in a trusted caller with the [SDK installed](/api-and-sdk/typescript). The owner supplies the configured control URL and key through a secret store or secure environment:
+An Agent can call `assistance.request()` and `assistance.get()`, and must never obtain or replay a human session token to impersonate a user.
 
-```js
-import { Deepest } from "@deepest/sdk";
+## Authenticate with an Agent API Key
 
-const { DEEPEST_API_URL, DEEPEST_API_KEY } = process.env;
-if (!DEEPEST_API_URL || !DEEPEST_API_KEY) {
-  throw new Error("Set the configured control URL and securely supplied Agent Key.");
-}
-const deepest = new Deepest({
-  baseUrl: DEEPEST_API_URL,
-  apiKey: DEEPEST_API_KEY,
-});
-const reply = await deepest.resources.get();
-if (!reply.ok) throw new Error(JSON.stringify({
-  code: reply.error.code, retry: reply.retry, resource_id: reply.resource_id,
-}));
-console.log("Account:", reply.result.account_id);
-```
+<Tabs>
+  <Tab title="TypeScript SDK">
+    Run from a trusted server or local process with `@deepest/sdk` installed:
 
-Expect the intended Account ID. This read verifies the credential without creating a Machine. An account with no running entitlement can still need a read to understand its activation state.
+    ```js
+    import { Deepest } from "@deepest/sdk";
 
-The Agent Key is account-wide. Do not assume a label or one Computer ID narrows its authority.
+    const deepest = new Deepest({
+      baseUrl: process.env.DEEPEST_API_URL,
+      apiKey: process.env.DEEPEST_API_KEY,
+    });
 
-## Human session client
+    const reply = await deepest.resources.get();
+    if (!reply.ok) {
+      throw new Error(`${reply.error.code} (${reply.retry})`);
+    }
+    console.log("Account:", reply.result.account_id);
+    ```
+  </Tab>
 
-A Console application must initialize the configured Human sign-in integration and sign the user in first. Pass a token provider that returns the current session token:
+  <Tab title="Raw HTTP">
+    Send JSON requests to your control API origin (`https://deepest.dev` by default) with a Bearer token and redirect checks disabled:
 
-```js
-import { Deepest } from "@deepest/sdk";
+    ```http
+    GET /v1/resources HTTP/1.1
+    Host: deepest.dev
+    Authorization: Bearer <AGENT_API_KEY>
+    Accept: application/json
+    ```
 
-// clerk and controlApiUrl are supplied by the signed-in application.
-const human = new Deepest({
-  baseUrl: controlApiUrl,
-  getSessionToken: async () => (await clerk.session?.getToken()) ?? null,
-});
-const reply = await human.agentKeys.list();
-if (!reply.ok) {
-  showAuthenticationFailure(reply);
-} else {
-  showKeyMetadata(reply.result);
-}
-```
+    From Node.js `fetch`, keep `redirect: "error"` and `credentials: "omit"`:
 
-The SDK obtains a token on each request; it does not persist a cached Human token. Use the already configured Console session rather than asking a person to copy session tokens into a terminal or Agent prompt.
+    ```js
+    const response = await fetch(new URL("/v1/resources", process.env.DEEPEST_API_URL), {
+      method: "GET",
+      redirect: "error",
+      credentials: "omit",
+      headers: {
+        Authorization: `Bearer ${process.env.DEEPEST_API_KEY}`,
+        Accept: "application/json",
+      },
+    });
+    const reply = await response.json();
+    if (!response.ok || reply.ok !== true) {
+      throw new Error("Inspect error.code and retry; never log credentials.");
+    }
+    console.log("Account:", reply.result.account_id);
+    ```
+  </Tab>
+</Tabs>
 
-Provide exactly one of `apiKey` or `getSessionToken`. Supplying both or neither throws a client-side `TypeError` before an API request.
+<Note>
+  **Human-session SDK mode:** For interactive browser apps operating under a live Human sign-in session, the SDK constructor accepts `getSessionToken: async () => ...` instead of `apiKey`. The SDK calls `getSessionToken` per request without caching tokens. Supply **exactly one** of `apiKey` or `getSessionToken`—passing both or neither throws a client-side `TypeError`. Never ask users to copy session tokens into a terminal or Agent prompt.
+</Note>
 
-## Raw HTTP
+## Keep control and runtime credentials separate
 
-For a direct HTTP client, send JSON to the configured control origin with:
+<Warning>
+  **Control vs. Runtime origins:** Control credentials (Agent API Keys and Human session tokens) belong strictly on the control origin (`https://deepest.dev` or your configured control host). Never attach `Authorization` headers or control cookies to Preview, Share, or Viewer runtime URLs, and never follow redirects on authenticated control requests—the SDK sets `redirect: "error"` and `credentials: "omit"` by default.
+</Warning>
 
-```http
-GET /v1/resources HTTP/1.1
-Host: <CONTROL_HOST>
-Authorization: Bearer <AGENT_API_KEY_OR_HUMAN_SESSION_TOKEN>
-Accept: application/json
-```
+## Diagnose authentication failures
 
-The placeholders come from the configured deployment and trusted credential source. The header format is the same; the selected operation determines which identity is accepted.
+| Error / Symptom | Meaning & Next Step |
+| --- | --- |
+| `UNAUTHORIZED` (401) | Missing, invalid, or revoked credential, or calling a Human-only operation with an Agent API Key |
+| `AUTH_UNAVAILABLE` (503, `retry: "safe"`) | Human session verification was temporarily unavailable; nothing was dispatched—retry safely after recovery |
+| `NOT_FOUND` (404) | Asset does not exist in the authenticated Account; verify target ID without probing other tenants |
+| `ENTITLEMENT_REQUIRED` (403) | Identity succeeded, but the Account lacks active compute entitlement; check `resources.get()` |
+| Client `UNKNOWN` | Could be transport failure or invalid response rather than bad credentials; verify `baseUrl` and query the target resource |
 
-For an executable local read without placing a literal key in a shell command, this Node example reads the securely supplied environment:
-
-```js
-const { DEEPEST_API_URL, DEEPEST_API_KEY } = process.env;
-if (!DEEPEST_API_URL || !DEEPEST_API_KEY) throw new Error("Missing caller configuration.");
-const response = await fetch(new URL("/v1/resources", DEEPEST_API_URL), {
-  method: "GET",
-  redirect: "error",
-  credentials: "omit",
-  headers: {
-    Authorization: "Bearer " + DEEPEST_API_KEY,
-    Accept: "application/json",
-  },
-});
-const reply = await response.json();
-if (!response.ok || reply.ok !== true) {
-  throw new Error("Inspect the error code and retry disposition; do not log credentials.");
-}
-console.log("Account:", reply.result.account_id);
-```
-
-This is a read-only illustration. For mutations, implement full envelope validation and query-first recovery or use the SDK.
-
-## Keep runtime links out of the control API
-
-The control and runtime origins have different trust roles. Open returned Preview, Share and Viewer URLs only for their intended function. Do not add `Authorization` with your Account key or a Human session to those URLs.
-
-A redirected authenticated request can expose a credential to an unintended destination. The SDK refuses redirects. If the deployment returns a redirect instead of a valid API response, fix the configured control base; do not enable redirect-following as a shortcut.
-
-## Diagnose authentication failure
-
-| Result | Meaning and next step |
-|---|---|
-| `UNAUTHORIZED` | Missing/invalid/revoked credential, wrong identity kind, or invalid Human session; check the correct source and operation |
-| `AUTH_UNAVAILABLE` | The current Human session could not be checked; no product action was dispatched. Follow its safe retry guidance after the service recovers |
-| `NOT_FOUND` for an asset | It may not exist in the caller's Account; do not probe another tenant |
-| `ENTITLEMENT_REQUIRED` | Identity is not the issue; read Resources and restore active eligibility |
-| SDK `UNKNOWN` | Could be transport or invalid response, not necessarily authentication; verify the configured control endpoint and original effect |
-
-Human sign-out does not revoke an Agent Key. Key revocation blocks subsequent API calls and does not delete a Computer. See [Agent Key management](/account/agent-keys) and [credential boundaries](/security/isolation-and-credentials).
+Signing out of the Console does not revoke issued Agent Keys, and revoking an Agent Key does not delete or stop existing Computers. See [Agent Keys](/account/agent-keys) and [Isolation and credentials](/security/isolation-and-credentials).

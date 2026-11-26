@@ -1,101 +1,92 @@
 ---
 title: "Troubleshoot a Deepest task"
 sidebarTitle: "Troubleshooting"
-description: "Find the failed layer, keep the original Machine and request, and use targeted checks for access, resources, SSH, web, desktop, and tools."
-keywords: ["Deepest troubleshooting", "SSH failure", "Preview unavailable", "Desktop reconnect", "Vault", "resource limit", "UNKNOWN"]
+description: "Isolate the failing layer, preserve the original Machine and request, and resolve access, limit, SSH, Preview, Desktop, and Vault errors."
+keywords: ["Deepest troubleshooting", "SSH failure", "Preview unavailable", "Desktop reconnect", "Vault", "resource limit", "persistent_computers", "RATE_LIMITED", "UNKNOWN"]
 ---
 
-Start with the exact Machine ID, current entitlement and the failing entry. A Computer can be running while an application is not listening, a Viewer has expired or a command's outcome is uncertain. Diagnose that specific layer before changing lifecycle.
+Start by checking the exact Machine ID, current Account entitlement, and the failing layer. A Computer can be `running` while a web server isn't listening, a short-lived Viewer link has expired, or a mutation's outcome is `UNKNOWN`. Diagnose the failing layer before stopping, deleting, or recreating Machines.
 
-If the last mutation returned `UNKNOWN`, preserve its original ID and intent. Follow [query-first recovery](/api-and-sdk/reliability) before another write.
+<Warning>
+  If the last mutation returned `UNKNOWN` (`retry: "query-first"`), keep the original ID, target, and `idempotency_key` (where supported) and follow [Reliability and recovery](/api-and-sdk/reliability) before making another write.
+</Warning>
 
 ## Sign-in, activation, and credentials
 
 | Symptom | Check | Recovery |
-|---|---|---|
-| Signed in but cannot create | Resources entitlement and actual Memory/Storage | Activate/restore eligibility; sign-in alone grants no compute |
-| Invitation cannot be used | Stable code, current entitlement, intended account | See [access and retention](/account/access-and-retention); do not guess whether an unavailable code was invalid or consumed |
-| Agent Key gets 401 | Correct control origin, intended key, revocation, operation identity | Test Resources; use a Human session for the seven Human-only methods |
-| Human session check is unavailable | `AUTH_UNAVAILABLE` and current session | Retry the read after the identity service recovers; do not replace Machines |
+| --- | --- | --- |
+| Signed in but cannot create (`ENTITLEMENT_REQUIRED`) | `resources.get()` entitlement status, Memory, and Storage | Redeem an Invite in the Console; Beta has no Free plan and signing in grants no compute |
+| Invite fails (`INVITE_UNAVAILABLE`, `RATE_LIMITED`, `RESOURCE_CONFLICT`) | Code accuracy (`XXXX-XXXX`), active entitlement, or HTTP 429 wait timer | See [Access and retention](/account/access-and-retention); wait `retry_after_seconds` on `RATE_LIMITED` |
+| Agent Key gets `401 UNAUTHORIZED` | Control API URL (`https://deepest.dev` default), key revocation, and Human-only endpoints | Test `resources.get()`; use a Human session in the Console for `agentKeys.*`, `invites.redeem`, and `assistance.begin/touch/complete` |
+| Human session check fails (`AUTH_UNAVAILABLE`) | Transient identity-provider check (`retry: "safe"`) | Retry safely after recovery; do not replace Machines |
 
-Signing out does not revoke an Agent Key. A runtime URL cannot authenticate the control API.
+Signing out of the Console does not revoke Agent API Keys, and runtime links (Preview, Share, Viewer) cannot authenticate control API requests.
 
 ## Machine and resource problems
 
-Read Resources and the original Computer/Sandbox. Do not add reserved/pending counts again to totals that already include them, or turn an omitted network/resident observation into zero.
+Read `resources.get()` and the original Computer or Sandbox. Never add `reserved + pending` to `total` (they are already included in `total`), and never treat missing `network` or `resident` fields as `0`.
 
-| Symptom | Meaning and next step |
-|---|---|
-| `LIMIT_EXCEEDED` | Inspect dimension/scope; Memory, outstanding intents, Share records and Secret grants are different limits |
-| `STORAGE_LIMIT_EXCEEDED` | Clean only authorized data and snapshots; original Computer Start remains a cleanup path subject to eligibility/capacity |
-| Guest disk looks free but account usage remains high | Snapshots/copies may retain allocation; follow [reclaim](/computers/storage-reclaim) and read actual account usage |
-| Resize says `restart_required` | The requested running change has not been applied; inspect current size and plan an explicit interruption |
-| Snapshot/Clone/Reclaim says `STOPPED_REQUIRED` | Stop the correct Computer normally after deciding to interrupt its work |
-| `RUNTIME_UNAVAILABLE` with apparent account room | Platform capacity or availability is separate from entitlement; preserve the existing Machine/intent |
-| Sandbox disappeared after expiry | Hard TTL deletes it; touch/idle-disable/Stop do not extend lifetime, and results are not automatically exported |
+| Symptom | Meaning & next step |
+| --- | --- |
+| `LIMIT_EXCEEDED` | Inspect `error.limit.dimension`: `memory`, `persistent_computers` (stopped Computers still count until Delete), `reserved_intents`, `share_records`, or `secret_grants` |
+| `SANDBOX_NOT_ENABLED` | Account entitlement excludes Sandboxes (for example Starter); use a Computer or eligible plan |
+| `STORAGE_LIMIT_EXCEEDED` | Clean disposable files and obsolete snapshots; existing Computer Start remains permitted for cleanup when eligible and Memory fits |
+| Guest `df` looks free but Account Storage stays high | Snapshots or shared blocks retain allocation; follow [Storage Reclaim](/computers/storage-reclaim) and re-read `resources.get()` |
+| Resize returns `restart_required` | Running change was not applied; explicitly Stop → Resize → Start when interrupting work is approved |
+| Snapshot / Clone / Reclaim returns `STOPPED_REQUIRED` | Explicitly Stop the exact Computer after saving application state |
+| `RUNTIME_UNAVAILABLE` despite Account headroom | Host capacity is distinct from Account entitlement; preserve original Machine/intent |
+| Sandbox missing after deadline | Hard 24-hour TTL permanently deletes it; `touch()`, `idle.set({})`, and Stop never extend lifetime |
 
-Use [the resource decision examples](/concepts/account-resources) and [Machine choice](/concepts/choose-a-machine).
+See [Account resources](/concepts/account-resources) and [Choose a Machine](/concepts/choose-a-machine).
 
 ## SSH, SFTP, and IDE connections
 
-Obtain a fresh endpoint from the original running Computer with an authorized public key. Use the returned user, host and port; keep the private key local.
+Refresh the SSH endpoint from the running Computer with an authorized public key, and use all returned `host`, `port`, and `user` values while keeping your private key local:
 
-- `Permission denied (publickey)`: match the private key selected with `-i` to the public key authorized on this Computer.
-- Timeout/refused connection: check Machine state, entitlement and current endpoint before editing keys.
-- Changed Host Key: do not disable checking or delete known-host entries blindly. Verify the original Computer and endpoint through a trusted path.
-- SFTP works but VS Code fails: the standard SSH path is working; check the IDE's remote prerequisites, architecture, disk and extension output.
-- A local forwarded port cannot be reached: verify the service inside the Computer first, then the local bind and chosen local port.
+- **`Permission denied (publickey)`:** Match the `-i` private key to the public key fingerprint authorized on that specific Computer ID.
+- **Connection refused or timed out:** Verify `state === "running"`, active entitlement, and refresh `ssh.endpoint()` before editing keys.
+- **Host Key changed warning:** Stop and investigate before deleting `known_hosts` entries—never disable host-key checking.
+- **SFTP works but VS Code Remote SSH fails:** The SSH path is healthy; inspect VS Code's Remote SSH output log, Guest architecture, disk, and Memory.
+- **Local port forward refuses traffic:** Confirm the service is listening inside the Computer first, then check local `-L` bind and port conflicts.
 
-Detailed procedures: [SSH](/connect/ssh), [SFTP](/connect/sftp), [port forwarding](/connect/port-forwarding), [VS Code](/connect/vscode).
+See [SSH](/connect/ssh), [SFTP](/connect/sftp), [Port forwarding](/connect/port-forwarding), and [VS Code](/connect/vscode).
 
-## Preview and Share
+## Private Preview and Share
 
-First check the application inside the Computer. For a harmless health endpoint on the port you intentionally selected:
+Verify the application inside the Computer first:
 
 ```sh
 curl --show-error --max-time 5 http://127.0.0.1:<APP_PORT>/<HEALTH_PATH>
 ```
 
-Replace both placeholders. A 404 may mean the chosen path is absent even though the service is reachable; use the application's documented health path.
-
-Then open the exact URL returned by Preview or Share. A successful Share creation does not prove that the app is ready.
-
 | Runtime symptom | Check next |
-|---|---|
-| Private Preview unavailable | Correct port and a reachable Guest loopback HTTP listener |
-| Share 503 | App not reachable/ready; start the intended service and retry the same valid link |
-| Share 409 | Computer stopped; opening the link does not Start it |
-| Share 410 | Read the page's expired/revoked distinction; use a newly authorized link if appropriate |
-| Share 403 | Owner's account eligibility may be inactive |
-| Share 404 | Missing/deleted record or no longer retained metadata; do not assume it was merely stopped |
-| App login behaves differently | Check forwarding limitations for Cookie/Authorization/Referer and app protocol requirements |
+| --- | --- |
+| `PREVIEW_UNAVAILABLE` | Confirm the port and a reachable listener on Guest `127.0.0.1` (or Docker `127.0.0.1` publish) |
+| Share returns `503` | Guest service is not reachable; start/diagnose the app without replacing the valid link |
+| Share returns `409` | Computer is stopped; opening a Share never auto-starts it |
+| Share returns `410` | Distinguish expired vs. revoked on the page; issue a new Share only if intended |
+| Share returns `403` | Owner's Account entitlement is no longer active |
+| Share returns `404` | Link never existed or retained metadata expired; check `shares.list()` |
+| App login behaves differently via Share | Share strips incoming `Cookie`, `Authorization`, and `Referer` headers; use Private Preview if needed |
 
-Use [Preview](/network/private-preview) for private work and [Share](/network/share) for intended anonymous access. Never paste those capability URLs into public diagnostics.
+See [Private Preview](/network/private-preview) and [Share](/network/share). Never paste capability URLs into public bug reports.
 
 ## Desktop and human assistance
 
-A Viewer is an access session to the same Computer. Reopen it from the signed-in Computer page when a short-lived entry expires. Closing the Viewer does not itself stop Chromium, its apps or the Computer.
+A Desktop Viewer URL is a short-lived runtime entry to the same Computer. Reopen Desktop from the signed-in Console when a Viewer expires; closing the Viewer tab never stops Chromium or the Computer.
 
-If Desktop is unavailable, inspect the original Computer and [desktop prerequisites](/desktop/overview). A new Viewer is preferable to restarting the whole Computer when only the access session has ended.
-
-If assistance returns to `agent`, inspect the actual browser page before continuing. Idle return, request expiry and reconnect are not proof that login, OAuth or 2FA succeeded. An Agent Key cannot call the human input signals. See [human assistance](/desktop/human-assistance).
+When `assistance.get()` returns to `agent`, inspect the actual browser state before continuing—the 120-second idle handback, 1-hour expiry, or Viewer reconnect never guarantees that a login or 2FA challenge succeeded. See [Desktop](/desktop/overview) and [Human assistance](/desktop/human-assistance).
 
 ## Tools, Docker, and outbound requests
 
-An Agent tool's installed command is not the same as a logged-in third-party account. Inspect the tool, read its outcome/reason and use the returned launch command.
-
-For download failure, check Guest DNS and a harmless public HTTPS request before reinstalling. For Docker errors, separate daemon availability, permissions, image architecture, Memory and Storage. See [tools](/environment/agent-tools), [Docker](/environment/docker-and-dev-containers) and [networking](/network/outbound-and-bandwidth).
+- **Tools:** Command availability (`tools.inspect` / `--version`) is separate from model-provider authentication. On download errors, verify Guest DNS and HTTPS reachability before retrying `tools.install`.
+- **Docker:** Separate daemon/socket checks, image architecture (`uname -m`), Memory pressure, and Account Storage.
+- See [Agent tools](/environment/agent-tools), [Docker and Dev Containers](/environment/docker-and-dev-containers), and [Outbound networking](/network/outbound-and-bandwidth).
 
 ## Vault
 
-Read the Secret's metadata and the Machine's grants. Confirm the exact allowed host, placeholder environment name, HTTPS usage and TLS verification.
+Inspect `vault.get()` and `computer(id).secretGrants.list()` / `sandbox(id).secretGrants.list()`. Verify exact `allowed_hosts` DNS names, `env_name` placeholder, HTTPS usage, and TLS verification. Never paste raw secret values into the Guest to bypass a `restart_required` disposition—schedule an explicit Stop → Start instead. See [Vault](/security/vault).
 
-A grant can require an explicit restart; do not paste the real value into the Guest to bypass that result. Rotation/revocation affects subsequent connections according to disposition, so reconnect the client when needed. A host mismatch is a policy failure, not a reason to broaden hosts indiscriminately.
+## Reporting an issue
 
-See [the complete Vault flow](/security/vault). Metadata cannot recover a lost raw Secret.
-
-## Report a problem with useful evidence
-
-Provide the operation or user action, selected Machine ID, timestamp, stable error code, retry disposition, and what you observed before and after. Include only the minimum relevant output. State whether the problem is in the control API, SSH, Guest application, runtime URL or third-party provider.
-
-Redact API keys, Human tokens, invitation codes, runtime links, raw Secret values and private browser data. Preserve the original asset while the outcome is uncertain; do not delete it to make a reproduction simpler.
+Include the operation, timestamp (UTC), affected Machine ID, `idempotency_key` (if any), `error.code`, `retry`, and minimal before/after observations. **Redact** all Agent API Keys, Human tokens, invite codes, Private Preview / Share / Viewer URLs, raw Secret values, and private browser session data, and preserve the original asset while outcomes remain uncertain.

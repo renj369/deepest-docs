@@ -1,6 +1,6 @@
 ---
 title: "Resize a Computer's Memory"
-description: "Increase a running Computer's Memory when supported, shrink through an explicit stop, and verify pool accounting and guest-visible results."
+description: "Increase running Computer Memory live when supported, shrink through Stop → Resize → Start, and verify Account CPU and guest memory."
 keywords:
   - Deepest Memory Resize
   - live memory growth
@@ -9,174 +9,110 @@ keywords:
   - account memory pool
 ---
 
-Computer Resize changes configured Memory. It does not resize the Account pool, assign dedicated CPU or grow the disk. New targets must be at least 256 MiB and a multiple of 256 MiB.
+Computer **Resize** updates a Computer's configured Memory (`ram_mib`) in **256 MiB increments** (minimum 256 MiB). Resize never changes the Account's `shared_cpus` entitlement or disk geometry, and **Sandbox Resize does not exist** (Sandbox Memory is fixed at creation).
 
-Running growth can complete through the live path. Running shrink requires an explicit Stop → Resize → Start sequence. Deepest reports which path applies; the SDK never restarts your Computer for you.
+Running growth within the current boot ceiling can complete **live**. Running shrink—or growth beyond the current boot ceiling—returns `restart_required` and leaves the Computer untouched until you explicitly run **Stop → Resize → Start**.
 
 ## When to resize
 
-Increase Memory when the workload needs more working space and the Account can supply it. This is useful for a build, dependency install or browser workload that no longer fits its current environment.
+Increase Memory when builds, dependency installs, or Chromium need more working RAM and the Account pool has capacity. Before growing Memory for a slow task, verify it isn't actually bound by shared Account CPU (`shared_cpus`), network Fair Use, or Account Storage (`storage_status`).
 
-Before increasing Memory because a task is slow, check whether it is CPU-bound, waiting on network or out of disk space. More Memory does not add Account CPU capacity or clear a Storage limit.
+Shrink when the workload fits smaller Memory and an interruption is acceptable—save application state first. In the Console, open **Settings → Configuration → Memory** and click **Save settings** (running shrink is disabled in the Console until you **Stop** first).
 
-Shrink when the workload can operate in a smaller configuration and an interruption is acceptable. Save application state first. Reducing configured Memory is not a safe way to discard an application's unsaved in-memory data.
+## Inspect state and request Resize
 
-In the Console, open **Settings → Configuration → Memory**. Choose a valid size and select **Save settings**. The interface disables running shrink and tells you to **Stop** first.
-
-## Read the current state and Account pool
-
-Install the [TypeScript SDK](/api-and-sdk/typescript). Set the control API origin, Account Agent Key and exact Computer ID in your trusted local process.
-
-```javascript
+```js
 import { Deepest } from "@deepest/sdk";
 
-function requiredEnv(name) {
-  const value = process.env[name];
-  if (!value) throw new Error("Set " + name);
-  return value;
-}
-function result(reply) {
-  if (!reply.ok) throw new Error(JSON.stringify(reply));
-  return reply.result;
-}
 const deepest = new Deepest({
-  baseUrl: requiredEnv("DEEPEST_API_URL"),
-  apiKey: requiredEnv("DEEPEST_API_KEY"),
+  baseUrl: process.env.DEEPEST_API_URL,
+  apiKey: process.env.DEEPEST_API_KEY,
 });
-const computer = deepest.computer(requiredEnv("DEEPEST_COMPUTER_ID"));
-const current = result(await computer.get());
-const pool = result(await deepest.resources.get());
+const computer = deepest.computer(process.env.DEEPEST_COMPUTER_ID);
 
-const targetMiB = Number(requiredEnv("DEEPEST_TARGET_RAM_MIB"));
+const targetMiB = Number(process.env.DEEPEST_TARGET_RAM_MIB);
 if (!Number.isInteger(targetMiB) || targetMiB < 256 || targetMiB % 256 !== 0) {
-  throw new Error("Target must be a multiple of 256 MiB, at least 256 MiB.");
+  throw new Error("Target Memory must be a 256 MiB multiple (>= 256 MiB).");
 }
-console.log({
-  current,
-  targetMiB,
-  availableMiB: Math.max(0, pool.ram_limit_mib - pool.ram_used_mib),
-  extraRunningMiB: Math.max(0, targetMiB - current.ram_mib),
-});
-```
 
-For a running Computer, growth needs the positive difference between target and current configuration. For a stopped Computer, Resize saves a configuration without occupying running Memory; its later Start needs the entire target size to fit.
-
-The pool read is a planning aid. Admission checks run again when you request Resize or Start. Another Machine may consume the available Memory before then.
-
-## Request the size and inspect the disposition
-
-Continue in the same file:
-
-```javascript
 const reply = await computer.resize({ ram_mib: targetMiB });
-if (!reply.ok) {
-  throw new Error(JSON.stringify(reply));
-} else {
-  console.log(reply.result);
-  switch (reply.result.disposition) {
-    case "live":
-      console.log("Read the Computer, Resources and guest memory before continuing.");
-      break;
-    case "next_start":
-      console.log("The stopped Computer is configured for the next explicit Start.");
-      break;
-    case "restart_required":
-      console.log("The current configuration remains. Plan an authorized interruption.");
-      break;
-  }
-}
+if (!reply.ok) throw new Error(`${reply.error.code} (${reply.retry})`);
+
+console.log(reply.result.disposition, reply.result.computer.ram_mib);
 ```
+
+Always inspect **both** `result.disposition` and `result.computer.ram_mib`—an HTTP 200 response with `restart_required` means the requested size was **not** applied yet:
 
 | Disposition | Meaning | Next action |
 | --- | --- | --- |
-| `live` | The running path accepted the target, or the running size already matches it. Guest memory attachment may converge asynchronously. | Read back the Computer and inspect guest-visible memory. |
-| `next_start` | The stopped Computer's configuration is saved. | Start the same ID when the pool and the task permit it. |
-| `restart_required` | The running request did not replace the current configuration. This includes running shrink and growth beyond the current boot ceiling. | Obtain interruption authorization, then Stop, Resize while stopped, and Start. |
+| `live` | Running Computer accepted the target (guest attachment may converge asynchronously) | Re-read Computer, Resources, and guest `/proc/meminfo` |
+| `next_start` | Stopped Computer configuration saved; occupies 0 running Memory until Start | Explicitly Start the same ID when pool capacity permits |
+| `restart_required` | Running target was rejected without modifying or restarting the Computer (e.g. shrink or exceeding boot ceiling) | Save work, explicitly Stop, Resize while stopped (`next_start`), and Start |
 
-A successful HTTP response with `restart_required` is not a completed resize to the requested target. Always read `result.computer.ram_mib` and `result.disposition`.
+<Note>
+  Upgrading an Account plan does not automatically raise an already-running Computer's boot ceiling or change its vCPUs mid-flight—an explicit stopped Resize + cold Start applies the current Account configuration.
+</Note>
 
-An Account upgrade does not necessarily increase an already-running Computer's boot ceiling. The stopped Resize path applies current eligibility for the next boot.
+## Verify live growth vs. stopped Resize
 
-## Verify live growth
+<Tabs>
+  <Tab title="Verify live growth">
+    Check kernel boot ID and `/proc/meminfo` before and after a `live` resize:
 
-Before the change, record the guest's boot identity and total usable memory:
+    ```js
+    const probe = {
+      command: "sh",
+      args: ["-lc", "cat /proc/sys/kernel/random/boot_id; awk '/MemTotal/ {print}' /proc/meminfo"],
+      timeout_ms: 10000,
+    };
+    const after = await computer.exec(probe);
+    if (!after.ok) throw new Error(after.error.code);
+    console.log(after.result.stdout);
+    ```
 
-```javascript
-const probe = {
-  command: "sh",
-  args: ["-lc", "cat /proc/sys/kernel/random/boot_id; awk '/MemTotal/ {print}' /proc/meminfo"],
-  timeout_ms: 10000,
-};
-console.log(result(await computer.exec(probe)));
-```
+    Expect the **same** `boot_id` and higher Linux `MemTotal` once guest memory hotplug converges (usable Linux memory is slightly below configured MiB). Never issue repeated larger targets while waiting for guest visibility.
+  </Tab>
 
-After `live`, run the same probe and read the Computer and Resources:
+  <Tab title="Stopped Resize sequence">
+    Only run this sequence when interrupting running work is authorized:
 
-```javascript
-console.log(result(await computer.get()));
-console.log(result(await deepest.resources.get()));
-console.log(result(await computer.exec(probe)));
-```
+    ```js
+    const stopped = await computer.stop();
+    if (!stopped.ok || stopped.result.state !== "stopped") {
+      throw new Error("Stop not confirmed; query the Computer before continuing.");
+    }
 
-The configured `ram_mib` should match the accepted target. For growth, Linux's usable `MemTotal` should rise after attachment completes; it need not equal configured MiB exactly. The boot identity should remain unchanged for a live resize. Verify your actual application's health as well.
+    const resized = await computer.resize({ ram_mib: targetMiB });
+    if (!resized.ok || resized.result.disposition !== "next_start" ||
+        resized.result.computer.ram_mib !== targetMiB) {
+      throw new Error("Stopped Resize failed; inspect Computer state.");
+    }
 
-Do not issue repeated larger targets while waiting for guest visibility. Query the same Computer, allow the accepted operation to settle, and investigate if the guest does not converge. Successful live resize does not promise that a particular application will automatically reconfigure its own memory limits.
+    const started = await computer.start();
+    if (!started.ok || started.result.state !== "running" ||
+        started.result.ram_mib !== targetMiB) {
+      throw new Error("Start not confirmed; query original Computer ID.");
+    }
+    ```
 
-## Shrink or apply a change that requires restart
+    This is a cold boot on the preserved disk: reopen SSH or runtime URLs and start any services not managed at boot.
+  </Tab>
+</Tabs>
 
-This sequence interrupts running work. Perform it only for the intended Computer after saving work and authorizing the interruption.
+## Pool arithmetic
 
-```javascript
-const stopped = result(await computer.stop());
-if (stopped.state !== "stopped") {
-  throw new Error("Query the original Computer; Stop is not confirmed.");
-}
-
-const resized = result(await computer.resize({ ram_mib: targetMiB }));
-if (resized.disposition !== "next_start" ||
-    resized.computer.ram_mib !== targetMiB) {
-  throw new Error("The stopped configuration is not confirmed.");
-}
-
-const started = result(await computer.start());
-if (started.state !== "running" || started.ram_mib !== targetMiB) {
-  throw new Error("Query the same Computer before further mutations.");
-}
-console.log(started);
-```
-
-The Computer ID and disk remain. This is a cold boot: previous processes and TCP sessions do not resume from saved RAM. Reopen SSH or other runtime entries, start project services if needed and verify retained files.
-
-The checks stop the sequence at the first failed or unexpected result. Do not wrap the entire sequence in an automatic retry loop.
-
-## Pool arithmetic: what is and is not released
-
-Suppose an Account has 4,096 MiB. Computer A uses 2,048 MiB and Computer B uses 1,024 MiB, leaving 1,024 MiB. Growing A to 3,072 MiB fits the Account's arithmetic, subject to final admission.
-
-Now A is 3,072 MiB and you request 1,024 MiB while it runs. Running shrink returns `restart_required`; A continues to occupy its current allocation. You cannot immediately allocate the presumed 2,048 MiB difference elsewhere.
-
-After confirmed Stop, A releases running Memory. Its stopped configuration can be changed to 1,024 MiB. Starting A again claims 1,024 MiB under the pool then in effect. Re-read Resources at each settled boundary; another task may use released capacity in between.
-
-A stopped Resize does not reserve the future Start. If Start is rejected, the saved disk and configuration remain. Decide whether to stop other authorized work, choose another valid size, or obtain additional resources.
+Suppose an Account has `4,096 MiB`, with Computer A running at `3,072 MiB` and Computer B at `1,024 MiB`. Requesting `1,024 MiB` for A while A is running returns `restart_required`—A continues occupying `3,072 MiB`, so you cannot spend the `2,048 MiB` difference yet. After an explicit Stop of A, A releases `3,072 MiB`; resizing A while stopped saves `1,024 MiB` (`next_start`, reserving nothing yet), and starting A claims `1,024 MiB` against the pool at Start time.
 
 ## Failure and recovery
 
-| Result | Interpretation and recovery |
+| Result | Recovery |
 | --- | --- |
-| `INVALID_REQUEST` | Correct Memory units and the 256 MiB minimum/increment. CPU and disk fields are not accepted Resize parameters. |
-| `ENTITLEMENT_REQUIRED` | Read Resources and recover active running eligibility. |
-| `LIMIT_EXCEEDED` with Memory dimension | The target cannot fit current Account rules. Re-plan against the shared pool. |
-| `RUNTIME_UNAVAILABLE / safe` | Platform capacity cannot currently admit the change. Account headroom alone does not guarantee physical capacity. |
-| `RESIZE_UNSUPPORTED / no-retry` | The requested runtime path is unsupported. Inspect the current Computer and use a supported explicit stopped sequence where applicable. |
-| `RESOURCE_CONFLICT` | Resolve the identified concurrent or unsupported condition before another request. |
-| `UNKNOWN / query-first` | Read the same Computer and Account resources. Do not assume the old or target allocation has been released. |
+| `INVALID_REQUEST` | Use integer 256 MiB increments (`>= 256`); CPU and disk fields are not Resize inputs |
+| `ENTITLEMENT_REQUIRED` | Read `resources.get()` and restore active entitlement |
+| `LIMIT_EXCEEDED` (`memory`) | Target exceeds Account pool; stop idle work or pick a smaller valid size |
+| `RUNTIME_UNAVAILABLE` (`retry: "safe"`) | Platform capacity unavailable; retry deliberately later |
+| `RESIZE_UNSUPPORTED` (`retry: "no-retry"`) | Path unsupported for this Computer; use explicit Stop → Resize → Start |
+| `LIFECYCLE_BUSY` (`retry: "safe"`) | Wait `error.retry_after_seconds` and retry only the refused step |
+| `UNKNOWN` (`retry: "query-first"`) | Read the Computer and `resources.get()`; Deepest conservatively holds capacity while unresolved |
 
-For shared retry timing and error semantics, see [Errors](/api-and-sdk/errors) and [Reliability and recovery](/api-and-sdk/reliability).
-
-For an uncertain resize, Deepest conservatively keeps capacity while the outcome is unresolved. Read back the current configuration, state and guest result before deciding on another mutation. Do not stop a Machine solely to force a green response unless interruption is authorized.
-
-## Scope and related work
-
-Computer Resize changes Memory only. It does not provide Sandbox Resize, per-Computer CPU selection, disk shrink, live-memory fork, or automatic replacement-Machine migration. A Computer created with an older nonstandard Memory size can remain usable; any new Resize target must follow the 256 MiB increment.
-
-A snapshot does not preserve an old RAM configuration as execution state. A disk Restore runs with the Computer's current configured Memory and current Account authorization. See [snapshots and restore](/computers/snapshots-and-restore), [Account resources](/concepts/account-resources) and the [API reference](/api-reference).
+Resize does not change disk size, fork live memory, or automatically migrate to another Computer. See [Snapshots and restore](/computers/snapshots-and-restore), [Account resources](/concepts/account-resources), and [Errors](/api-and-sdk/errors).

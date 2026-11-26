@@ -5,6 +5,63 @@
     "version": "0.4.0",
     "description": "Deepest provides persistent Linux Computers and temporary Sandboxes that share Account resources. Create and Resize select Memory; CPU is shared across the Account, and Storage covers retained data and snapshots. A verified Human session and an Agent API Key access the same Account through this API. Signing in alone grants no compute entitlement. Only Human sessions can manage Agent API Keys, redeem Invites, or confirm human assistance. The operations below cover Machine lifecycle, commands, Tools, SSH, Private Preview, Share, Desktop, human assistance, resources and Vault Secrets."
   },
+  "servers": [
+    {
+      "url": "https://deepest.dev",
+      "description": "Deepest control API origin (or your deployment's configured control origin)"
+    }
+  ],
+  "tags": [
+    {
+      "name": "Account Resources",
+      "x-displayName": "Account & Resources",
+      "description": "Observe Account entitlement, Memory, shared CPU, Storage, Machine counts, and network policy."
+    },
+    {
+      "name": "Invitations",
+      "description": "Redeem human-session Beta invitations to activate Account entitlement."
+    },
+    {
+      "name": "Agent Keys",
+      "description": "Create, list, and revoke Account-wide Agent API Keys from a Human session."
+    },
+    {
+      "name": "Computers",
+      "description": "Create, observe, start, stop, resize, clone, run commands on, and delete persistent Linux Computers."
+    },
+    {
+      "name": "Snapshots and Storage",
+      "x-displayName": "Snapshots & Storage",
+      "description": "Create, inspect, restore, and delete disk-only Computer snapshots, and reclaim reusable storage."
+    },
+    {
+      "name": "SSH",
+      "description": "Manage per-Computer SSH public keys and retrieve the current SSH endpoint."
+    },
+    {
+      "name": "Preview and Share",
+      "x-displayName": "Preview & Share",
+      "description": "Expose Guest HTTP/WebSocket ports via Private Preview or 24-hour anonymous Share links."
+    },
+    {
+      "name": "Desktop and Assistance",
+      "x-displayName": "Desktop & Assistance",
+      "description": "Prepare and open a Computer Desktop Viewer and coordinate cooperative human assistance."
+    },
+    {
+      "name": "Agent Tools",
+      "description": "Read the tools catalog and inspect or install supported Coding Agents on a Computer."
+    },
+    {
+      "name": "Sandboxes",
+      "description": "Manage temporary 24-hour headless Sandboxes, command execution, and idle auto-stop policy."
+    },
+    {
+      "name": "Vault and Secrets",
+      "x-displayName": "Vault & Secrets",
+      "description": "Store encrypted Account Secrets and grant or revoke exact-host HTTPS substitution per Machine."
+    }
+  ],
   "security": [
     {
       "accountKey": []
@@ -17,150 +74,498 @@
     "/v1/sandboxes": {
       "post": {
         "operationId": "sandboxesCreate",
-        "summary": "Create a short-lived Sandbox in the Account resource pool",
+        "summary": "Create a Sandbox",
         "description": "Create a running Headless Sandbox with a fixed 24-hour absolute expiry and default 30-minute idle auto-stop. Select Memory in 256 MiB increments, starting at 256 MiB. Sandbox entitlement must be enabled. Reusing the same idempotency key never extends expires_at.",
         "x-sdk-method": "sandboxes.create",
         "responses": {
-          "200": { "description": "Sandbox created or the original idempotent result observed.", "content": { "application/json": { "schema": { "$ref": "#/components/schemas/SandboxResult" } } } },
-          "429": { "description": "LIFECYCLE_BUSY before lifecycle dispatch.", "headers": { "Retry-After": { "schema": { "type": "integer", "minimum": 1 } } }, "content": { "application/json": { "schema": { "$ref": "#/components/schemas/Failure" } } } },
-          "default": { "description": "Machine-readable failure.", "content": { "application/json": { "schema": { "$ref": "#/components/schemas/Failure" } } } }
+          "200": {
+            "description": "Sandbox created or the original idempotent result observed.",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/SandboxResult"
+                }
+              }
+            }
+          },
+          "429": {
+            "description": "LIFECYCLE_BUSY before lifecycle dispatch.",
+            "headers": {
+              "Retry-After": {
+                "schema": {
+                  "type": "integer",
+                  "minimum": 1
+                }
+              }
+            },
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Failure"
+                }
+              }
+            }
+          },
+          "default": {
+            "description": "Machine-readable failure.",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Failure"
+                }
+              }
+            }
+          }
         },
         "requestBody": {
           "required": true,
-          "content": { "application/json": { "schema": { "$ref": "#/components/schemas/CreateSandbox" } } }
-        }
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/CreateSandbox"
+              }
+            }
+          }
+        },
+        "tags": [
+          "Sandboxes"
+        ]
       },
       "get": {
         "operationId": "sandboxesList",
-        "summary": "List current Sandboxes",
+        "summary": "List Sandboxes",
         "description": "List this Account's current, non-expired Sandboxes with their observed states. Sandboxes are deleted at expiry rather than retained with an expired state.",
         "x-sdk-method": "sandboxes.list",
         "responses": {
-          "200": { "description": "Current Sandboxes.", "content": { "application/json": { "schema": { "$ref": "#/components/schemas/SandboxesResult" } } } },
-          "default": { "description": "Machine-readable failure.", "content": { "application/json": { "schema": { "$ref": "#/components/schemas/Failure" } } } }
-        }
+          "200": {
+            "description": "Current Sandboxes.",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/SandboxesResult"
+                }
+              }
+            }
+          },
+          "default": {
+            "description": "Machine-readable failure.",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Failure"
+                }
+              }
+            }
+          }
+        },
+        "tags": [
+          "Sandboxes"
+        ]
       }
     },
     "/v1/sandboxes/{sandbox_id}": {
       "get": {
         "operationId": "sandboxesGet",
-        "summary": "Observe one Sandbox",
+        "summary": "Get a Sandbox",
         "description": "Read the stable Sandbox ID, absolute expires_at, idle policy, stop_reason and current observed state.",
         "x-sdk-method": "sandboxes.get",
         "parameters": [
-          { "name": "sandbox_id", "in": "path", "required": true, "schema": { "type": "string", "minLength": 1 } }
+          {
+            "name": "sandbox_id",
+            "in": "path",
+            "required": true,
+            "schema": {
+              "type": "string",
+              "minLength": 1
+            }
+          }
         ],
         "responses": {
-          "200": { "description": "Current Sandbox.", "content": { "application/json": { "schema": { "$ref": "#/components/schemas/SandboxResult" } } } },
-          "default": { "description": "Machine-readable failure.", "content": { "application/json": { "schema": { "$ref": "#/components/schemas/Failure" } } } }
-        }
+          "200": {
+            "description": "Current Sandbox.",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/SandboxResult"
+                }
+              }
+            }
+          },
+          "default": {
+            "description": "Machine-readable failure.",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Failure"
+                }
+              }
+            }
+          }
+        },
+        "tags": [
+          "Sandboxes"
+        ]
       },
       "delete": {
         "operationId": "sandboxesDelete",
-        "summary": "Delete this Sandbox",
+        "summary": "Delete a Sandbox",
         "description": "Destructively remove this exact Sandbox. A running Sandbox is normally stopped first. Delete never promotes or exports results.",
         "x-sdk-method": "sandbox(id).delete",
         "parameters": [
-          { "name": "sandbox_id", "in": "path", "required": true, "schema": { "type": "string", "minLength": 1 } }
+          {
+            "name": "sandbox_id",
+            "in": "path",
+            "required": true,
+            "schema": {
+              "type": "string",
+              "minLength": 1
+            }
+          }
         ],
         "responses": {
-          "200": { "description": "Sandbox deleted.", "content": { "application/json": { "schema": { "$ref": "#/components/schemas/DeletedResult" } } } },
-          "429": { "description": "LIFECYCLE_BUSY before lifecycle dispatch.", "headers": { "Retry-After": { "schema": { "type": "integer", "minimum": 1 } } }, "content": { "application/json": { "schema": { "$ref": "#/components/schemas/Failure" } } } },
-          "default": { "description": "Machine-readable failure.", "content": { "application/json": { "schema": { "$ref": "#/components/schemas/Failure" } } } }
-        }
+          "200": {
+            "description": "Sandbox deleted.",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/DeletedResult"
+                }
+              }
+            }
+          },
+          "429": {
+            "description": "LIFECYCLE_BUSY before lifecycle dispatch.",
+            "headers": {
+              "Retry-After": {
+                "schema": {
+                  "type": "integer",
+                  "minimum": 1
+                }
+              }
+            },
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Failure"
+                }
+              }
+            }
+          },
+          "default": {
+            "description": "Machine-readable failure.",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Failure"
+                }
+              }
+            }
+          }
+        },
+        "tags": [
+          "Sandboxes"
+        ]
       }
     },
     "/v1/sandboxes/{sandbox_id}/start": {
       "post": {
         "operationId": "sandboxesStart",
-        "summary": "Start the same Sandbox before expiry",
+        "summary": "Start a Sandbox",
         "description": "Start the same preserved Sandbox disk if its fixed expires_at has not passed. Start does not extend hard TTL.",
         "x-sdk-method": "sandbox(id).start",
         "parameters": [
-          { "name": "sandbox_id", "in": "path", "required": true, "schema": { "type": "string", "minLength": 1 } }
+          {
+            "name": "sandbox_id",
+            "in": "path",
+            "required": true,
+            "schema": {
+              "type": "string",
+              "minLength": 1
+            }
+          }
         ],
         "responses": {
-          "200": { "description": "Current Sandbox.", "content": { "application/json": { "schema": { "$ref": "#/components/schemas/SandboxResult" } } } },
-          "429": { "description": "LIFECYCLE_BUSY before lifecycle dispatch.", "headers": { "Retry-After": { "schema": { "type": "integer", "minimum": 1 } } }, "content": { "application/json": { "schema": { "$ref": "#/components/schemas/Failure" } } } },
-          "default": { "description": "Machine-readable failure.", "content": { "application/json": { "schema": { "$ref": "#/components/schemas/Failure" } } } }
-        }
+          "200": {
+            "description": "Current Sandbox.",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/SandboxResult"
+                }
+              }
+            }
+          },
+          "429": {
+            "description": "LIFECYCLE_BUSY before lifecycle dispatch.",
+            "headers": {
+              "Retry-After": {
+                "schema": {
+                  "type": "integer",
+                  "minimum": 1
+                }
+              }
+            },
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Failure"
+                }
+              }
+            }
+          },
+          "default": {
+            "description": "Machine-readable failure.",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Failure"
+                }
+              }
+            }
+          }
+        },
+        "tags": [
+          "Sandboxes"
+        ]
       }
     },
     "/v1/sandboxes/{sandbox_id}/stop": {
       "post": {
         "operationId": "sandboxesStop",
-        "summary": "Stop while preserving the Sandbox until hard expiry",
+        "summary": "Stop a Sandbox",
         "description": "Explicit user/Agent Stop releases running Memory/CPU but keeps the same Sandbox identity and disk until its fixed expires_at.",
         "x-sdk-method": "sandbox(id).stop",
         "parameters": [
-          { "name": "sandbox_id", "in": "path", "required": true, "schema": { "type": "string", "minLength": 1 } }
+          {
+            "name": "sandbox_id",
+            "in": "path",
+            "required": true,
+            "schema": {
+              "type": "string",
+              "minLength": 1
+            }
+          }
         ],
         "responses": {
-          "200": { "description": "Stopped Sandbox.", "content": { "application/json": { "schema": { "$ref": "#/components/schemas/SandboxResult" } } } },
-          "429": { "description": "LIFECYCLE_BUSY before lifecycle dispatch.", "headers": { "Retry-After": { "schema": { "type": "integer", "minimum": 1 } } }, "content": { "application/json": { "schema": { "$ref": "#/components/schemas/Failure" } } } },
-          "default": { "description": "Machine-readable failure.", "content": { "application/json": { "schema": { "$ref": "#/components/schemas/Failure" } } } }
-        }
+          "200": {
+            "description": "Stopped Sandbox.",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/SandboxResult"
+                }
+              }
+            }
+          },
+          "429": {
+            "description": "LIFECYCLE_BUSY before lifecycle dispatch.",
+            "headers": {
+              "Retry-After": {
+                "schema": {
+                  "type": "integer",
+                  "minimum": 1
+                }
+              }
+            },
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Failure"
+                }
+              }
+            }
+          },
+          "default": {
+            "description": "Machine-readable failure.",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Failure"
+                }
+              }
+            }
+          }
+        },
+        "tags": [
+          "Sandboxes"
+        ]
       }
     },
     "/v1/sandboxes/{sandbox_id}/exec": {
       "post": {
         "operationId": "sandboxesExec",
-        "summary": "Execute in a running Sandbox",
+        "summary": "Execute Sandbox command",
         "description": "Run one foreground command in the owned Running Sandbox. A foreground Exec prevents idle auto-stop while that command is active. Exec refreshes idle activity but never hard TTL. New Exec requires current Sandbox entitlement. The command budget is capped at the earlier of the Sandbox hard TTL and any Account entitlement expiry. Computer and Sandbox Exec share Account command capacity.",
         "x-sdk-method": "sandbox(id).exec",
         "parameters": [
-          { "name": "sandbox_id", "in": "path", "required": true, "schema": { "type": "string", "minLength": 1 } }
+          {
+            "name": "sandbox_id",
+            "in": "path",
+            "required": true,
+            "schema": {
+              "type": "string",
+              "minLength": 1
+            }
+          }
         ],
         "responses": {
-          "200": { "description": "Completed command result.", "content": { "application/json": { "schema": { "$ref": "#/components/schemas/ExecResponse" } } } },
-          "429": { "description": "EXEC_BUSY before command dispatch.", "headers": { "Retry-After": { "schema": { "type": "integer", "minimum": 1 } } }, "content": { "application/json": { "schema": { "$ref": "#/components/schemas/Failure" } } } },
-          "default": { "description": "Machine-readable failure.", "content": { "application/json": { "schema": { "$ref": "#/components/schemas/Failure" } } } }
+          "200": {
+            "description": "Completed command result.",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ExecResponse"
+                }
+              }
+            }
+          },
+          "429": {
+            "description": "EXEC_BUSY before command dispatch.",
+            "headers": {
+              "Retry-After": {
+                "schema": {
+                  "type": "integer",
+                  "minimum": 1
+                }
+              }
+            },
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Failure"
+                }
+              }
+            }
+          },
+          "default": {
+            "description": "Machine-readable failure.",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Failure"
+                }
+              }
+            }
+          }
         },
         "requestBody": {
           "required": true,
-          "content": { "application/json": { "schema": { "$ref": "#/components/schemas/ExecRequest" } } }
-        }
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/ExecRequest"
+              }
+            }
+          }
+        },
+        "tags": [
+          "Sandboxes"
+        ]
       }
     },
     "/v1/sandboxes/{sandbox_id}/touch": {
       "post": {
         "operationId": "sandboxesTouch",
-        "summary": "Refresh Sandbox idle activity",
+        "summary": "Touch Sandbox activity",
         "description": "Record explicit known activity for idle auto-stop only. touch never changes expires_at and never starts a stopped Sandbox.",
         "x-sdk-method": "sandbox(id).touch",
         "parameters": [
-          { "name": "sandbox_id", "in": "path", "required": true, "schema": { "type": "string", "minLength": 1 } }
+          {
+            "name": "sandbox_id",
+            "in": "path",
+            "required": true,
+            "schema": {
+              "type": "string",
+              "minLength": 1
+            }
+          }
         ],
         "responses": {
-          "200": { "description": "Current Sandbox.", "content": { "application/json": { "schema": { "$ref": "#/components/schemas/SandboxResult" } } } },
-          "default": { "description": "Machine-readable failure.", "content": { "application/json": { "schema": { "$ref": "#/components/schemas/Failure" } } } }
-        }
+          "200": {
+            "description": "Current Sandbox.",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/SandboxResult"
+                }
+              }
+            }
+          },
+          "default": {
+            "description": "Machine-readable failure.",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Failure"
+                }
+              }
+            }
+          }
+        },
+        "tags": [
+          "Sandboxes"
+        ]
       }
     },
     "/v1/sandboxes/{sandbox_id}/idle": {
       "post": {
         "operationId": "sandboxesIdle",
-        "summary": "Set or disable Sandbox idle auto-stop",
+        "summary": "Set Sandbox idle policy",
         "description": "Set idle_timeout_seconds or omit the field to disable idle auto-stop. Changing idle policy counts as current interaction but never changes the fixed 24-hour expires_at.",
         "x-sdk-method": "sandbox(id).idle.set",
         "parameters": [
-          { "name": "sandbox_id", "in": "path", "required": true, "schema": { "type": "string", "minLength": 1 } }
+          {
+            "name": "sandbox_id",
+            "in": "path",
+            "required": true,
+            "schema": {
+              "type": "string",
+              "minLength": 1
+            }
+          }
         ],
         "responses": {
-          "200": { "description": "Current Sandbox policy.", "content": { "application/json": { "schema": { "$ref": "#/components/schemas/SandboxResult" } } } },
-          "default": { "description": "Machine-readable failure.", "content": { "application/json": { "schema": { "$ref": "#/components/schemas/Failure" } } } }
+          "200": {
+            "description": "Current Sandbox policy.",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/SandboxResult"
+                }
+              }
+            }
+          },
+          "default": {
+            "description": "Machine-readable failure.",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Failure"
+                }
+              }
+            }
+          }
         },
         "requestBody": {
           "required": true,
-          "content": { "application/json": { "schema": { "$ref": "#/components/schemas/SandboxIdleInput" } } }
-        }
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/SandboxIdleInput"
+              }
+            }
+          }
+        },
+        "tags": [
+          "Sandboxes"
+        ]
       }
     },
     "/v1/agent-keys": {
       "get": {
         "operationId": "agentKeysList",
-        "summary": "List Agent API Keys (human session only)",
-        "description": "Return this Account's key IDs and labels without their secret values. Agent API Keys cannot call this operation.",
+        "summary": "List Agent API Keys",
+        "description": "Human session only. Return this Account's key IDs and labels without their secret values. Agent API Keys cannot call this operation.",
         "x-sdk-method": "agentKeys.list",
         "security": [
           {
@@ -189,12 +594,15 @@
               }
             }
           }
-        }
+        },
+        "tags": [
+          "Agent Keys"
+        ]
       },
       "post": {
         "operationId": "agentKeysCreate",
-        "summary": "Create an Agent API Key (human session only)",
-        "description": "Returns the raw secret once. Store it securely and keep it out of logs, URLs and Guest environments. If the response is lost, list existing keys and revoke the affected key before issuing a new one. Agent API Keys cannot call this operation.",
+        "summary": "Create an Agent API Key",
+        "description": "Human session only. Returns the raw secret once. Store it securely and keep it out of logs, URLs and Guest environments. If the response is lost, list existing keys and revoke the affected key before issuing a new one. Agent API Keys cannot call this operation.",
         "x-sdk-method": "agentKeys.create",
         "security": [
           {
@@ -233,14 +641,17 @@
               }
             }
           }
-        }
+        },
+        "tags": [
+          "Agent Keys"
+        ]
       }
     },
     "/v1/agent-keys/{key_id}": {
       "delete": {
         "operationId": "agentKeysRevoke",
-        "summary": "Revoke an Agent API Key (human session only)",
-        "description": "Revoke the Account's key for future API requests. Unknown or foreign keys return NOT_FOUND. This does not stop running Computers or disconnect existing Machine connections. Agent API Keys cannot call this operation.",
+        "summary": "Revoke an Agent API Key",
+        "description": "Human session only. Revoke the Account's key for future API requests. Unknown or foreign keys return NOT_FOUND. This does not stop running Computers or disconnect existing Machine connections. Agent API Keys cannot call this operation.",
         "x-sdk-method": "agentKeys.revoke",
         "security": [
           {
@@ -279,14 +690,17 @@
               }
             }
           }
-        }
+        },
+        "tags": [
+          "Agent Keys"
+        ]
       }
     },
     "/v1/invites/redeem": {
       "post": {
         "operationId": "invitesRedeem",
-        "summary": "Redeem an Invite for this Account (human session only)",
-        "description": "A current Clerk Human session can redeem an unused Invite for the signed-in Account. The claim and entitlement are atomic; one Account can use each code only once. An active entitlement returns RESOURCE_CONFLICT. INVITE_UNAVAILABLE covers invalid, revoked, exhausted and already-used codes. ENTITLEMENT_PENDING means a previous expiry or overdue disk cleanup has not settled; no redemption is consumed. After UNKNOWN, read resources.get before resubmitting. Agent API Keys cannot redeem. Keep the code out of URLs and logs.",
+        "summary": "Redeem an Invite",
+        "description": "A current Clerk Human session can redeem an unused Invite for the signed-in Account. The claim and entitlement are atomic; one Account can use each code only once. New codes use eight characters displayed like XXXX-XXXX. Leading and trailing whitespace, lowercase and an omitted hyphen are accepted. Previously issued long codes remain valid. An active entitlement returns RESOURCE_CONFLICT. INVITE_UNAVAILABLE covers invalid, revoked, exhausted and already-used codes. RATE_LIMITED (HTTP 429, safe) applies before looking up or claiming a code. Follow Retry-After before trying again. ENTITLEMENT_PENDING means a previous expiry or overdue disk cleanup has not settled; no redemption is consumed. After UNKNOWN, read resources.get before resubmitting. Agent API Keys cannot redeem. Keep the code out of URLs and logs.",
         "x-sdk-method": "invites.redeem",
         "security": [
           {
@@ -301,6 +715,24 @@
               "application/json": {
                 "schema": {
                   "$ref": "#/components/schemas/InviteRedeemResult"
+                }
+              }
+            }
+          },
+          "429": {
+            "description": "RATE_LIMITED before Invite lookup/claim.",
+            "headers": {
+              "Retry-After": {
+                "schema": {
+                  "type": "integer",
+                  "minimum": 1
+                }
+              }
+            },
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Failure"
                 }
               }
             }
@@ -325,14 +757,17 @@
               }
             }
           }
-        }
+        },
+        "tags": [
+          "Invitations"
+        ]
       }
     },
     "/v1/computers": {
       "post": {
         "operationId": "computersCreate",
-        "summary": "Create a persistent Computer using Account resource pools",
-        "description": "Save one idempotency key and explicitly select ram_mib in 256 MiB increments, starting at 256 MiB. Running, Starting and Paused Memory shares the Account limit; each Computer's visible CPU count comes from Account shared_cpus. Product Storage over_limit rejects new creation. If existing legacy assets cannot be included in current resource accounting, new creation returns RESOURCE_CONFLICT; contact support to resolve the affected assets. Reuse the identical key and Memory request to recover an uncertain create; never change keys to evade it.",
+        "summary": "Create a Computer",
+        "description": "Create a persistent Computer using Account resource pools. Save one idempotency key and explicitly select ram_mib in 256 MiB increments, starting at 256 MiB. Running, Starting and Paused Memory shares the Account limit; each Computer's visible CPU count comes from Account shared_cpus. Product Storage over_limit rejects new creation. At the Account's retained Computer limit, new creation returns LIMIT_EXCEEDED with dimension persistent_computers. If existing legacy assets cannot be included in current resource accounting, new creation returns RESOURCE_CONFLICT; contact support to resolve the affected assets. Reuse the identical key and Memory request to recover an uncertain create; never change keys to evade it.",
         "x-sdk-method": "computers.create",
         "parameters": [],
         "responses": {
@@ -346,7 +781,24 @@
               }
             }
           },
-          "429": { "description": "LIFECYCLE_BUSY before lifecycle dispatch.", "headers": { "Retry-After": { "schema": { "type": "integer", "minimum": 1 } } }, "content": { "application/json": { "schema": { "$ref": "#/components/schemas/Failure" } } } },
+          "429": {
+            "description": "LIFECYCLE_BUSY before lifecycle dispatch.",
+            "headers": {
+              "Retry-After": {
+                "schema": {
+                  "type": "integer",
+                  "minimum": 1
+                }
+              }
+            },
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Failure"
+                }
+              }
+            }
+          },
           "default": {
             "description": "A machine-readable failure. Failure is never HTTP 200. UNKNOWN requires query-first.",
             "content": {
@@ -367,11 +819,14 @@
               }
             }
           }
-        }
+        },
+        "tags": [
+          "Computers"
+        ]
       },
       "get": {
         "operationId": "computersList",
-        "summary": "List this account's Computers",
+        "summary": "List Computers",
         "description": "List this Account's persistent Computers, including stopped assets. Current Machine counts do not by themselves define a commercial entitlement. A failed observation can return UNKNOWN/query-first, or an original Computer ID with state=unknown. Query that Computer before another mutation.",
         "x-sdk-method": "computers.list",
         "parameters": [],
@@ -396,13 +851,16 @@
               }
             }
           }
-        }
+        },
+        "tags": [
+          "Computers"
+        ]
       }
     },
     "/v1/computers/{computer_id}": {
       "get": {
         "operationId": "computersGet",
-        "summary": "Observe the original Computer",
+        "summary": "Get a Computer",
         "description": "Use the stable product ID. Query this resource after an unknown lifecycle result.",
         "x-sdk-method": "computers.get",
         "parameters": [
@@ -437,24 +895,67 @@
               }
             }
           }
-        }
+        },
+        "tags": [
+          "Computers"
+        ]
       },
       "patch": {
         "operationId": "computersRename",
-        "summary": "Update this Computer's display name",
+        "summary": "Rename a Computer",
         "description": "Set the display name of this Computer. Supply at most 80 Unicode code points before trimming. Any control character in the original input returns INVALID_REQUEST. Leading and trailing whitespace is trimmed after validation. An empty result clears the label.",
         "x-sdk-method": "computer(id).rename",
-        "parameters": [{ "name": "computer_id", "in": "path", "required": true, "schema": { "type": "string", "minLength": 1 } }],
+        "parameters": [
+          {
+            "name": "computer_id",
+            "in": "path",
+            "required": true,
+            "schema": {
+              "type": "string",
+              "minLength": 1
+            }
+          }
+        ],
         "responses": {
-          "200": { "description": "The stored display name metadata.", "content": { "application/json": { "schema": { "$ref": "#/components/schemas/ComputerMetadataResult" } } } },
-          "default": { "description": "A machine-readable failure. Failure is never HTTP 200.", "content": { "application/json": { "schema": { "$ref": "#/components/schemas/Failure" } } } }
+          "200": {
+            "description": "The stored display name metadata.",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ComputerMetadataResult"
+                }
+              }
+            }
+          },
+          "default": {
+            "description": "A machine-readable failure. Failure is never HTTP 200.",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Failure"
+                }
+              }
+            }
+          }
         },
-        "requestBody": { "required": true, "content": { "application/json": { "schema": { "$ref": "#/components/schemas/ComputerMetadataInput" } } } }
+        "requestBody": {
+          "required": true,
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/ComputerMetadataInput"
+              }
+            }
+          }
+        },
+        "tags": [
+          "Computers"
+        ]
       },
       "delete": {
         "operationId": "computersDelete",
-        "summary": "Delete this Computer, its private disk, attached disk snapshots and SSH authorizations",
-        "description": "Destructive action: call only for an explicitly authorized deletion of this exact Computer and its attached snapshots. The Computer is normally stopped before removal; no forced termination is implied. Successful deletion removes its Computer-scoped keys and invalidates its product identity. A deleted ID cannot be reused for a replacement Computer. RESOURCE_CONFLICT means a remaining dependency prevented completion; inspect the original objects and resolve only authorized dependencies before an explicit repeat. Some attached snapshots may already have been removed. No force removal of shared references is implied. After UNKNOWN, query the original ID before any repeat; NOT_FOUND confirms the product asset is absent.",
+        "summary": "Delete a Computer",
+        "description": "Deletes this Computer, its private disk, attached disk snapshots, and SSH authorizations. Destructive action: call only for an explicitly authorized deletion of this exact Computer and its attached snapshots. The Computer is normally stopped before removal; no forced termination is implied. Successful deletion removes its Computer-scoped keys and invalidates its product identity. A deleted ID cannot be reused for a replacement Computer. RESOURCE_CONFLICT means a remaining dependency prevented completion; inspect the original objects and resolve only authorized dependencies before an explicit repeat. Some attached snapshots may already have been removed. No force removal of shared references is implied. After UNKNOWN, query the original ID before any repeat; NOT_FOUND confirms the product asset is absent.",
         "x-sdk-method": "computer(id).delete",
         "parameters": [
           {
@@ -478,7 +979,24 @@
               }
             }
           },
-          "429": { "description": "LIFECYCLE_BUSY before lifecycle dispatch.", "headers": { "Retry-After": { "schema": { "type": "integer", "minimum": 1 } } }, "content": { "application/json": { "schema": { "$ref": "#/components/schemas/Failure" } } } },
+          "429": {
+            "description": "LIFECYCLE_BUSY before lifecycle dispatch.",
+            "headers": {
+              "Retry-After": {
+                "schema": {
+                  "type": "integer",
+                  "minimum": 1
+                }
+              }
+            },
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Failure"
+                }
+              }
+            }
+          },
           "default": {
             "description": "A machine-readable failure. Failure is never HTTP 200. UNKNOWN requires query-first.",
             "content": {
@@ -489,13 +1007,16 @@
               }
             }
           }
-        }
+        },
+        "tags": [
+          "Computers"
+        ]
       }
     },
     "/v1/computers/{computer_id}/start": {
       "post": {
         "operationId": "computersStart",
-        "summary": "Start the same persistent Computer",
+        "summary": "Start a Computer",
         "description": "Already running succeeds with the current observation. Start uses the original persistent Computer and never creates a replacement disk. Product Storage over_limit alone does not reject Start: start the original Computer to clean up. Account Memory and available platform capacity still apply. If exhausted physical storage prevents Start or cleanup, contact support.",
         "x-sdk-method": "computer(id).start",
         "parameters": [
@@ -520,7 +1041,24 @@
               }
             }
           },
-          "429": { "description": "LIFECYCLE_BUSY before lifecycle dispatch.", "headers": { "Retry-After": { "schema": { "type": "integer", "minimum": 1 } } }, "content": { "application/json": { "schema": { "$ref": "#/components/schemas/Failure" } } } },
+          "429": {
+            "description": "LIFECYCLE_BUSY before lifecycle dispatch.",
+            "headers": {
+              "Retry-After": {
+                "schema": {
+                  "type": "integer",
+                  "minimum": 1
+                }
+              }
+            },
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Failure"
+                }
+              }
+            }
+          },
           "default": {
             "description": "A machine-readable failure. Failure is never HTTP 200. UNKNOWN requires query-first.",
             "content": {
@@ -531,13 +1069,16 @@
               }
             }
           }
-        }
+        },
+        "tags": [
+          "Computers"
+        ]
       }
     },
     "/v1/computers/{computer_id}/stop": {
       "post": {
         "operationId": "computersStop",
-        "summary": "Stop while preserving the disk",
+        "summary": "Stop a Computer",
         "description": "Already stopped succeeds. Stop ends running processes and releases running Memory while preserving the disk and its Storage usage. It is not Delete or Hibernate.",
         "x-sdk-method": "computer(id).stop",
         "parameters": [
@@ -562,7 +1103,24 @@
               }
             }
           },
-          "429": { "description": "LIFECYCLE_BUSY before lifecycle dispatch.", "headers": { "Retry-After": { "schema": { "type": "integer", "minimum": 1 } } }, "content": { "application/json": { "schema": { "$ref": "#/components/schemas/Failure" } } } },
+          "429": {
+            "description": "LIFECYCLE_BUSY before lifecycle dispatch.",
+            "headers": {
+              "Retry-After": {
+                "schema": {
+                  "type": "integer",
+                  "minimum": 1
+                }
+              }
+            },
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Failure"
+                }
+              }
+            }
+          },
           "default": {
             "description": "A machine-readable failure. Failure is never HTTP 200. UNKNOWN requires query-first.",
             "content": {
@@ -573,14 +1131,17 @@
               }
             }
           }
-        }
+        },
+        "tags": [
+          "Computers"
+        ]
       }
     },
     "/v1/computers/{computer_id}/exec": {
       "post": {
         "operationId": "computersExec",
-        "summary": "Run command and args in an authorized running Computer",
-        "description": "Requires an active Account entitlement. A completed command may have side effects, so successful Exec is no-retry. Nonzero exit_code is a completed command result. Transport loss or unconfirmed timeout returns UNKNOWN/query-first; use task-specific read-only checks, not just Computer Running state, before any repeat. Computer and Sandbox Exec share the Account concurrency ceiling with Tools and Desktop setup.",
+        "summary": "Execute Computer command",
+        "description": "Run command and args in an authorized running Computer. Requires an active Account entitlement. A completed command may have side effects, so successful Exec is no-retry. Nonzero exit_code is a completed command result. Transport loss or unconfirmed timeout returns UNKNOWN/query-first; use task-specific read-only checks, not just Computer Running state, before any repeat. Computer and Sandbox Exec share the Account concurrency ceiling with Tools and Desktop setup.",
         "x-sdk-method": "computer(id).exec",
         "parameters": [
           {
@@ -604,7 +1165,24 @@
               }
             }
           },
-          "429": { "description": "EXEC_BUSY before command dispatch.", "headers": { "Retry-After": { "schema": { "type": "integer", "minimum": 1 } } }, "content": { "application/json": { "schema": { "$ref": "#/components/schemas/Failure" } } } },
+          "429": {
+            "description": "EXEC_BUSY before command dispatch.",
+            "headers": {
+              "Retry-After": {
+                "schema": {
+                  "type": "integer",
+                  "minimum": 1
+                }
+              }
+            },
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Failure"
+                }
+              }
+            }
+          },
           "default": {
             "description": "A machine-readable failure. Failure is never HTTP 200. UNKNOWN requires query-first.",
             "content": {
@@ -625,13 +1203,16 @@
               }
             }
           }
-        }
+        },
+        "tags": [
+          "Computers"
+        ]
       }
     },
     "/v1/tools": {
       "get": {
         "operationId": "toolsList",
-        "summary": "Read the tools and environment guides",
+        "summary": "List tools catalog",
         "description": "Read 15 tools and 6 environment guides. The quickInstall field indicates controlled installation support.",
         "x-sdk-method": "tools.list",
         "parameters": [],
@@ -656,13 +1237,16 @@
               }
             }
           }
-        }
+        },
+        "tags": [
+          "Agent Tools"
+        ]
       }
     },
     "/v1/tools/{tool_id}": {
       "get": {
         "operationId": "toolsGet",
-        "summary": "Read one tool or environment guide",
+        "summary": "Get tool guide",
         "description": "A catalog listing does not mean its software is installed or authenticated.",
         "x-sdk-method": "tools.get",
         "parameters": [
@@ -697,13 +1281,16 @@
               }
             }
           }
-        }
+        },
+        "tags": [
+          "Agent Tools"
+        ]
       }
     },
     "/v1/computers/{computer_id}/tools/{tool_id}/install": {
       "post": {
         "operationId": "toolsInstall",
-        "summary": "Install one controlled tool on the selected Computer",
+        "summary": "Install Computer tool",
         "description": "Install an entry with quickInstall enabled on the selected running Computer. Installation uses an Account Exec slot, fixed installer inputs and preserves existing commands and installation files.",
         "x-sdk-method": "computer(id).tools.install",
         "parameters": [
@@ -737,7 +1324,24 @@
               }
             }
           },
-          "429": { "description": "EXEC_BUSY before command dispatch.", "headers": { "Retry-After": { "schema": { "type": "integer", "minimum": 1 } } }, "content": { "application/json": { "schema": { "$ref": "#/components/schemas/Failure" } } } },
+          "429": {
+            "description": "EXEC_BUSY before command dispatch.",
+            "headers": {
+              "Retry-After": {
+                "schema": {
+                  "type": "integer",
+                  "minimum": 1
+                }
+              }
+            },
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Failure"
+                }
+              }
+            }
+          },
           "default": {
             "description": "A machine-readable failure. Failure is never HTTP 200. UNKNOWN requires query-first.",
             "content": {
@@ -748,13 +1352,16 @@
               }
             }
           }
-        }
+        },
+        "tags": [
+          "Agent Tools"
+        ]
       }
     },
     "/v1/computers/{computer_id}/tools/{tool_id}/inspect": {
       "get": {
         "operationId": "toolsInspect",
-        "summary": "Inspect one controlled tool on the selected Computer",
+        "summary": "Inspect Computer tool",
         "description": "Run a read-only check on the selected running Computer using an Account Exec slot. After an uncertain install, inspect the same Tool. An absent result alone does not prove the earlier installation never ran or finished.",
         "x-sdk-method": "computer(id).tools.inspect",
         "parameters": [
@@ -788,7 +1395,24 @@
               }
             }
           },
-          "429": { "description": "EXEC_BUSY before command dispatch.", "headers": { "Retry-After": { "schema": { "type": "integer", "minimum": 1 } } }, "content": { "application/json": { "schema": { "$ref": "#/components/schemas/Failure" } } } },
+          "429": {
+            "description": "EXEC_BUSY before command dispatch.",
+            "headers": {
+              "Retry-After": {
+                "schema": {
+                  "type": "integer",
+                  "minimum": 1
+                }
+              }
+            },
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Failure"
+                }
+              }
+            }
+          },
           "default": {
             "description": "A machine-readable failure. Failure is never HTTP 200. UNKNOWN requires query-first.",
             "content": {
@@ -799,13 +1423,16 @@
               }
             }
           }
-        }
+        },
+        "tags": [
+          "Agent Tools"
+        ]
       }
     },
     "/v1/computers/{computer_id}/ssh/keys": {
       "post": {
         "operationId": "sshKeysAdd",
-        "summary": "Authorize one public key for this Computer",
+        "summary": "Add SSH key",
         "description": "Accepts only a standard OpenSSH public key. The key is scoped to this owned Computer; duplicate addition is idempotent. Private keys are never accepted or stored.",
         "x-sdk-method": "computer(id).ssh.keys.add",
         "parameters": [
@@ -850,11 +1477,14 @@
               }
             }
           }
-        }
+        },
+        "tags": [
+          "SSH"
+        ]
       },
       "get": {
         "operationId": "sshKeysList",
-        "summary": "List this Computer's authorized SSH public keys",
+        "summary": "List SSH keys",
         "description": "Return only public keys authorized for this owned Computer. An authorization here does not grant access to other Computers.",
         "x-sdk-method": "computer(id).ssh.keys.list",
         "parameters": [
@@ -889,13 +1519,16 @@
               }
             }
           }
-        }
+        },
+        "tags": [
+          "SSH"
+        ]
       }
     },
     "/v1/computers/{computer_id}/ssh/keys/{fingerprint}": {
       "delete": {
         "operationId": "sshKeysRemove",
-        "summary": "Revoke one public key from this Computer",
+        "summary": "Revoke SSH key",
         "description": "After revocation, new SSH connections no longer authorize this fingerprint. Existing SSH connections are not forcibly terminated in V1.",
         "x-sdk-method": "computer(id).ssh.keys.remove",
         "parameters": [
@@ -940,13 +1573,16 @@
               }
             }
           }
-        }
+        },
+        "tags": [
+          "SSH"
+        ]
       }
     },
     "/v1/computers/{computer_id}/ssh/endpoint": {
       "post": {
         "operationId": "sshEndpoint",
-        "summary": "Get or ensure the current SSH endpoint for a running Computer",
+        "summary": "Get SSH endpoint",
         "description": "Get or reuse the current SSH endpoint for an already-running owned Computer with at least one authorized key. Opening the endpoint and each new SSH connection require active Account entitlement. The address or port may change after a service restart; obtain the endpoint again before reconnecting. The SSH Host Key continues to identify the same Computer.",
         "x-sdk-method": "computer(id).ssh.endpoint",
         "parameters": [
@@ -981,28 +1617,71 @@
               }
             }
           }
-        }
+        },
+        "tags": [
+          "SSH"
+        ]
       }
     },
     "/v1/computers/{computer_id}/preview/open": {
       "post": {
         "operationId": "previewOpen",
-        "summary": "Open or reuse one private HTTP/WebSocket Preview for a guest loopback port",
-        "description": "Requires Account authorization and a Running owned Computer with a reachable service on 127.0.0.1 at the requested port. Creating the private Preview URL and each new request through it require active Account entitlement. Opening the link never starts a stopped Computer.",
+        "summary": "Open Private Preview",
+        "description": "Open or reuse a private HTTP/WebSocket Preview for a guest loopback port. Requires Account authorization and a Running owned Computer with a reachable service on 127.0.0.1 at the requested port. Creating the private Preview URL and each new request through it require active Account entitlement. Opening the link never starts a stopped Computer.",
         "x-sdk-method": "computer(id).preview.open",
-        "parameters": [{ "name": "computer_id", "in": "path", "required": true, "schema": { "type": "string", "minLength": 1 } }],
-        "requestBody": { "required": true, "content": { "application/json": { "schema": { "$ref": "#/components/schemas/PreviewInput" } } } },
+        "parameters": [
+          {
+            "name": "computer_id",
+            "in": "path",
+            "required": true,
+            "schema": {
+              "type": "string",
+              "minLength": 1
+            }
+          }
+        ],
+        "requestBody": {
+          "required": true,
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/PreviewInput"
+              }
+            }
+          }
+        },
         "responses": {
-          "200": { "description": "Current private URL", "content": { "application/json": { "schema": { "$ref": "#/components/schemas/PreviewEndpointResult" } } } },
-          "default": { "description": "Stable NOT_FOUND, NOT_RUNNING, ENTITLEMENT_REQUIRED, INVALID_REQUEST, PREVIEW_UNAVAILABLE or RUNTIME_UNAVAILABLE", "content": { "application/json": { "schema": { "$ref": "#/components/schemas/Failure" } } } }
-        }
+          "200": {
+            "description": "Current private URL",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/PreviewEndpointResult"
+                }
+              }
+            }
+          },
+          "default": {
+            "description": "Stable NOT_FOUND, NOT_RUNNING, ENTITLEMENT_REQUIRED, INVALID_REQUEST, PREVIEW_UNAVAILABLE or RUNTIME_UNAVAILABLE",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Failure"
+                }
+              }
+            }
+          }
+        },
+        "tags": [
+          "Preview and Share"
+        ]
       }
     },
     "/v1/computers/{computer_id}/shares": {
       "post": {
         "operationId": "sharesCreate",
-        "summary": "Create a 24-hour public link for a Computer web port",
-        "description": "Requires an Account Agent Key or current Human session for the Computer and an active entitlement. Save the public_url at creation. The link works anonymously on the runtime origin for HTTP/WebSocket only while the owner has an active entitlement. Its absolute 24-hour expiry continues while stopped. Access does not start the Computer, and the same live URL resumes after the original Computer and web service restart. A missing or deleted Share returns 404, inactive entitlement 403, a stopped Computer 409, a retained revoked or expired Share 410 with distinct messages, and an unavailable service 503. Metadata is eligible for removal 24 hours after link expiry.",
+        "summary": "Create a Share",
+        "description": "Create a 24-hour public link for a Computer web port. Requires an Account Agent Key or current Human session for the Computer and an active entitlement. Save the public_url at creation. The link works anonymously on the runtime origin for HTTP/WebSocket only while the owner has an active entitlement. Its absolute 24-hour expiry continues while stopped. Access does not start the Computer, and the same live URL resumes after the original Computer and web service restart. A missing or deleted Share returns 404, inactive entitlement 403, a stopped Computer 409, a retained revoked or expired Share 410 with distinct messages, and an unavailable service 503. Metadata is eligible for removal 24 hours after link expiry.",
         "x-sdk-method": "computer(id).shares.create",
         "parameters": [
           {
@@ -1046,11 +1725,14 @@
               }
             }
           }
-        }
+        },
+        "tags": [
+          "Preview and Share"
+        ]
       },
       "get": {
         "operationId": "sharesList",
-        "summary": "List Share metadata for an owned Computer",
+        "summary": "List Shares",
         "description": "Returns retained Share metadata including expiry and revocation timestamps. The bearer URL is available only in the Create response.",
         "x-sdk-method": "computer(id).shares.list",
         "parameters": [
@@ -1085,13 +1767,16 @@
               }
             }
           }
-        }
+        },
+        "tags": [
+          "Preview and Share"
+        ]
       }
     },
     "/v1/computers/{computer_id}/shares/{share_id}": {
       "delete": {
         "operationId": "sharesRevoke",
-        "summary": "Revoke a Share on an owned Computer",
+        "summary": "Revoke a Share",
         "description": "Idempotently revoke access for subsequent requests and WebSocket connections. Returns metadata, including the original revocation timestamp.",
         "x-sdk-method": "computer(id).shares.revoke",
         "parameters": [
@@ -1135,27 +1820,70 @@
               }
             }
           }
-        }
+        },
+        "tags": [
+          "Preview and Share"
+        ]
       }
     },
     "/v1/computers/{computer_id}/preview/close": {
       "post": {
         "operationId": "previewClose",
-        "summary": "Revoke the current private Preview URL for this guest port",
+        "summary": "Close Private Preview",
         "description": "Requires authorization for the owned Computer. Closing is idempotent even when no route exists. The Computer and Guest service continue running.",
         "x-sdk-method": "computer(id).preview.close",
-        "parameters": [{ "name": "computer_id", "in": "path", "required": true, "schema": { "type": "string", "minLength": 1 } }],
-        "requestBody": { "required": true, "content": { "application/json": { "schema": { "$ref": "#/components/schemas/PreviewInput" } } } },
+        "parameters": [
+          {
+            "name": "computer_id",
+            "in": "path",
+            "required": true,
+            "schema": {
+              "type": "string",
+              "minLength": 1
+            }
+          }
+        ],
+        "requestBody": {
+          "required": true,
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/PreviewInput"
+              }
+            }
+          }
+        },
         "responses": {
-          "200": { "description": "Current URL revoked or already absent", "content": { "application/json": { "schema": { "$ref": "#/components/schemas/PreviewClosedResult" } } } },
-          "default": { "description": "Stable NOT_FOUND or INVALID_REQUEST", "content": { "application/json": { "schema": { "$ref": "#/components/schemas/Failure" } } } }
-        }
+          "200": {
+            "description": "Current URL revoked or already absent",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/PreviewClosedResult"
+                }
+              }
+            }
+          },
+          "default": {
+            "description": "Stable NOT_FOUND or INVALID_REQUEST",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Failure"
+                }
+              }
+            }
+          }
+        },
+        "tags": [
+          "Preview and Share"
+        ]
       }
     },
     "/v1/computers/{computer_id}/desktop/ensure": {
       "post": {
         "operationId": "desktopEnsure",
-        "summary": "Ensure the Desktop is ready",
+        "summary": "Ensure Desktop ready",
         "description": "Prepare the Desktop and Chromium on a Running owned Computer with a supported Debian or Ubuntu environment. Repeating the request reuses the existing Desktop. Requires active Account entitlement and available Account command capacity. Never starts a stopped Computer.",
         "x-sdk-method": "computer(id).desktop.ensure",
         "parameters": [
@@ -1180,7 +1908,24 @@
               }
             }
           },
-          "429": { "description": "EXEC_BUSY before command dispatch.", "headers": { "Retry-After": { "schema": { "type": "integer", "minimum": 1 } } }, "content": { "application/json": { "schema": { "$ref": "#/components/schemas/Failure" } } } },
+          "429": {
+            "description": "EXEC_BUSY before command dispatch.",
+            "headers": {
+              "Retry-After": {
+                "schema": {
+                  "type": "integer",
+                  "minimum": 1
+                }
+              }
+            },
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Failure"
+                }
+              }
+            }
+          },
           "default": {
             "description": "Stable account, Running, Desktop or assistance failure",
             "content": {
@@ -1191,13 +1936,16 @@
               }
             }
           }
-        }
+        },
+        "tags": [
+          "Desktop and Assistance"
+        ]
       }
     },
     "/v1/computers/{computer_id}/desktop/open": {
       "post": {
         "operationId": "desktopOpen",
-        "summary": "Open the same authorized Desktop",
+        "summary": "Open Desktop",
         "description": "Prepare the Desktop on the Running Computer and return a short-lived runtime-origin URL limited to that Computer's Desktop Viewer. Setup uses Account command capacity. Opening the Viewer and each new Viewer request require active Account entitlement.",
         "x-sdk-method": "computer(id).desktop.open",
         "parameters": [
@@ -1222,7 +1970,24 @@
               }
             }
           },
-          "429": { "description": "EXEC_BUSY before command dispatch.", "headers": { "Retry-After": { "schema": { "type": "integer", "minimum": 1 } } }, "content": { "application/json": { "schema": { "$ref": "#/components/schemas/Failure" } } } },
+          "429": {
+            "description": "EXEC_BUSY before command dispatch.",
+            "headers": {
+              "Retry-After": {
+                "schema": {
+                  "type": "integer",
+                  "minimum": 1
+                }
+              }
+            },
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Failure"
+                }
+              }
+            }
+          },
           "default": {
             "description": "Stable account, Running, Desktop or assistance failure",
             "content": {
@@ -1233,13 +1998,16 @@
               }
             }
           }
-        }
+        },
+        "tags": [
+          "Desktop and Assistance"
+        ]
       }
     },
     "/v1/computers/{computer_id}/assistance/request": {
       "post": {
         "operationId": "assistanceRequest",
-        "summary": "Ask the human to help in the same Desktop",
+        "summary": "Request human assistance",
         "description": "Pause browser actions and send the returned control-origin dashboard_url to the user. The Console can authenticate the user and open the same Computer Desktop. This link identifies the request and does not grant access. Repeated active requests return the same ID. The request expires after one hour.",
         "x-sdk-method": "computer(id).assistance.request",
         "parameters": [
@@ -1274,13 +2042,16 @@
               }
             }
           }
-        }
+        },
+        "tags": [
+          "Desktop and Assistance"
+        ]
       }
     },
     "/v1/computers/{computer_id}/assistance": {
       "get": {
         "operationId": "assistanceGet",
-        "summary": "Read the current human-assistance state",
+        "summary": "Get assistance state",
         "description": "Read the cooperative handoff state. Pause browser actions during waiting_human or human_active. After the state returns to agent, inspect the same page to determine whether the human step succeeded. Completion, active-input idle, expiry and a service restart can all end the handoff.",
         "x-sdk-method": "computer(id).assistance.get",
         "parameters": [
@@ -1315,16 +2086,23 @@
               }
             }
           }
-        }
+        },
+        "tags": [
+          "Desktop and Assistance"
+        ]
       }
     },
     "/v1/computers/{computer_id}/assistance/begin": {
       "post": {
         "operationId": "assistanceBegin",
-        "summary": "Mark authorized human as active",
-        "description": "The current Account's human must confirm takeover for the matching assistance ID using an active Clerk session. Opening the Viewer alone leaves the handoff state as it was.",
+        "summary": "Begin human assistance",
+        "description": "Human session only. The current Account's human must confirm takeover for the matching assistance ID using an active Clerk session. Opening the Viewer alone leaves the handoff state as it was.",
         "x-sdk-method": "computer(id).assistance.begin",
-        "security": [{ "clerkSession": [] }],
+        "security": [
+          {
+            "clerkSession": []
+          }
+        ],
         "parameters": [
           {
             "name": "computer_id",
@@ -1367,16 +2145,23 @@
               }
             }
           }
-        }
+        },
+        "tags": [
+          "Desktop and Assistance"
+        ]
       }
     },
     "/v1/computers/{computer_id}/assistance/touch": {
       "post": {
         "operationId": "assistanceTouch",
-        "summary": "Record actual human input activity",
-        "description": "The client handling human input uses the current Account's active Clerk session to record keyboard, mouse or touch activity on the matching active request. The handoff returns to the Agent after 120 seconds without input signals.",
+        "summary": "Touch human assistance",
+        "description": "Human session only. The client handling human input uses the current Account's active Clerk session to record keyboard, mouse or touch activity on the matching active request. The handoff returns to the Agent after 120 seconds without input signals.",
         "x-sdk-method": "computer(id).assistance.touch",
-        "security": [{ "clerkSession": [] }],
+        "security": [
+          {
+            "clerkSession": []
+          }
+        ],
         "parameters": [
           {
             "name": "computer_id",
@@ -1419,16 +2204,23 @@
               }
             }
           }
-        }
+        },
+        "tags": [
+          "Desktop and Assistance"
+        ]
       }
     },
     "/v1/computers/{computer_id}/assistance/complete": {
       "post": {
         "operationId": "assistanceComplete",
-        "summary": "Human completes the current assistance",
-        "description": "The current Account's human uses an active Clerk session to complete the matching active handoff explicitly.",
+        "summary": "Complete human assistance",
+        "description": "Human session only. The current Account's human uses an active Clerk session to complete the matching active handoff explicitly.",
         "x-sdk-method": "computer(id).assistance.complete",
-        "security": [{ "clerkSession": [] }],
+        "security": [
+          {
+            "clerkSession": []
+          }
+        ],
         "parameters": [
           {
             "name": "computer_id",
@@ -1471,14 +2263,17 @@
               }
             }
           }
-        }
+        },
+        "tags": [
+          "Desktop and Assistance"
+        ]
       }
     },
     "/v1/resources": {
       "get": {
         "operationId": "resourcesGet",
-        "summary": "Observe Account shared resources and Storage advice",
-        "description": "Read current Memory and Storage usage, entitlement status, expiry and retention deadline. When present, recommended_first_computer_ram_mib suggests a size for a first persistent Computer based on available Memory; creation still requires an explicit request. Check that status is active before starting new work, and check expires_at before a long task. network_entitlement is present only for active entitlement. Its class is the desired Plan class; running Machines may still use a different effective network policy. The next Start after all Account Machines stop can apply the new class. Use the returned bandwidth and Guest Internet RX+TX Fair Use limits. An unentitled Account with no assets has zero limits and usage. For a positive Storage limit, used >= storage_limit_bytes yields over_limit and cleanup_or_upgrade. Stop does not release Storage. Check reported usage after Delete or reclaim; retained data can keep it unchanged. A missing Memory or Storage observation returns UNKNOWN. network contains a recent verified network reading; its absence means Network usage and rate are unknown while other resource fields remain available. machine_counts reports retained, reserved, pending, occupied and observed resident Machines by kind. machine_count_constraints lists currently applicable numeric constraints; an empty array is not a guarantee of unlimited commercial capacity. Legacy Computer or Snapshot assets that cannot be included in current resource accounting also cause UNKNOWN. Upgrading alone does not resolve such an accounting limitation; access to the original assets, Start/Stop, Memory Resize and explicit deletion remain available, subject to their normal requirements.",
+        "summary": "Get Account resources",
+        "description": "Read current Memory and Storage usage, entitlement status, expiry and retention deadline. When present, recommended_first_computer_ram_mib suggests a size for a first persistent Computer based on available Memory; creation still requires an explicit request. Check that status is active before starting new work, and check expires_at before a long task. network_entitlement is present only for active entitlement. Its class is the desired Plan class; running Machines may still use a different effective network policy. The next Start after all Account Machines stop can apply the new class. Use the returned bandwidth and Guest Internet RX+TX Fair Use limits. An unentitled Account with no assets has zero limits and usage. For a positive Storage limit, used >= storage_limit_bytes yields over_limit and cleanup_or_upgrade. Stop does not release Storage. Check reported usage after Delete or reclaim; retained data can keep it unchanged. A missing Memory or Storage observation returns UNKNOWN. network contains a recent verified network reading; its absence means Network usage and rate are unknown while other resource fields remain available. machine_counts reports retained, reserved, pending, occupied and observed resident Machines by kind. For active plans with a retained Computer limit, machine_count_constraints reports kind computer, scope retained and source entitlement. Its used value counts all retained Computers, including stopped and pending Computers. Sandboxes have separate eligibility and resource limits. Legacy Computer or Snapshot assets that cannot be included in current resource accounting also cause UNKNOWN. Upgrading alone does not resolve such an accounting limitation; access to the original assets, Start/Stop, Memory Resize and explicit deletion remain available, subject to their normal requirements.",
         "x-sdk-method": "resources.get",
         "parameters": [],
         "responses": {
@@ -1502,13 +2297,16 @@
               }
             }
           }
-        }
+        },
+        "tags": [
+          "Account Resources"
+        ]
       }
     },
     "/v1/computers/{computer_id}/resize": {
       "post": {
         "operationId": "computersResize",
-        "summary": "Resize only the Computer's Memory",
+        "summary": "Resize Computer Memory",
         "description": "Select Memory in 256 MiB increments, starting at 256 MiB. The requested Memory is subject to current Account admission. A running shrink or grow beyond the boot ceiling returns restart_required with the current Computer. With authorization to interrupt work, explicitly Stop, resize while stopped, then Start the same Computer. Inspect disposition before continuing. Unsupported changes return RESIZE_UNSUPPORTED. UNKNOWN requires querying the same Computer before another mutation.",
         "x-sdk-method": "computer(id).resize",
         "parameters": [
@@ -1533,7 +2331,24 @@
               }
             }
           },
-          "429": { "description": "LIFECYCLE_BUSY before lifecycle dispatch.", "headers": { "Retry-After": { "schema": { "type": "integer", "minimum": 1 } } }, "content": { "application/json": { "schema": { "$ref": "#/components/schemas/Failure" } } } },
+          "429": {
+            "description": "LIFECYCLE_BUSY before lifecycle dispatch.",
+            "headers": {
+              "Retry-After": {
+                "schema": {
+                  "type": "integer",
+                  "minimum": 1
+                }
+              }
+            },
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Failure"
+                }
+              }
+            }
+          },
           "default": {
             "description": "A machine-readable failure. Failure is never HTTP 200. UNKNOWN requires query-first.",
             "content": {
@@ -1554,13 +2369,16 @@
               }
             }
           }
-        }
+        },
+        "tags": [
+          "Computers"
+        ]
       }
     },
     "/v1/computers/{computer_id}/snapshots": {
       "post": {
         "operationId": "snapshotsCreate",
-        "summary": "Create a disk-only snapshot of this Computer",
+        "summary": "Create Computer snapshot",
         "description": "Retain one idempotency key for this snapshot intent. Capture disk only: no RAM, PID, TCP or execution state. This V1 path requires an explicitly stopped source and returns STOPPED_REQUIRED otherwise. Product Storage over_limit rejects creation. Legacy assets that cannot be included in current resource accounting reject new growth with RESOURCE_CONFLICT. Recover a lost result by listing snapshots or repeating only this identical idempotent request; never create a second intent to escape UNKNOWN.",
         "x-sdk-method": "computer(id).snapshots.create",
         "parameters": [
@@ -1585,7 +2403,24 @@
               }
             }
           },
-          "429": { "description": "LIFECYCLE_BUSY before lifecycle dispatch.", "headers": { "Retry-After": { "schema": { "type": "integer", "minimum": 1 } } }, "content": { "application/json": { "schema": { "$ref": "#/components/schemas/Failure" } } } },
+          "429": {
+            "description": "LIFECYCLE_BUSY before lifecycle dispatch.",
+            "headers": {
+              "Retry-After": {
+                "schema": {
+                  "type": "integer",
+                  "minimum": 1
+                }
+              }
+            },
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Failure"
+                }
+              }
+            }
+          },
           "default": {
             "description": "A machine-readable failure. Failure is never HTTP 200. UNKNOWN requires query-first.",
             "content": {
@@ -1606,11 +2441,14 @@
               }
             }
           }
-        }
+        },
+        "tags": [
+          "Snapshots and Storage"
+        ]
       },
       "get": {
         "operationId": "snapshotsList",
-        "summary": "List this Computer's owned disk snapshots",
+        "summary": "List Computer snapshots",
         "description": "List only disk snapshots attached to this Account-owned Computer, with stable product snapshot IDs. Do not infer off-node backup or running-state capture from their presence.",
         "x-sdk-method": "computer(id).snapshots.list",
         "parameters": [
@@ -1645,13 +2483,16 @@
               }
             }
           }
-        }
+        },
+        "tags": [
+          "Snapshots and Storage"
+        ]
       }
     },
     "/v1/computers/{computer_id}/snapshots/{snapshot_id}": {
       "get": {
         "operationId": "snapshotsGet",
-        "summary": "Observe the original disk snapshot",
+        "summary": "Get Computer snapshot",
         "description": "Query this stable snapshot ID after an uncertain create or delete. The snapshot and its Computer must belong to the current Account.",
         "x-sdk-method": "computer(id).snapshots.get",
         "parameters": [
@@ -1695,11 +2536,14 @@
               }
             }
           }
-        }
+        },
+        "tags": [
+          "Snapshots and Storage"
+        ]
       },
       "delete": {
         "operationId": "snapshotsDelete",
-        "summary": "Delete this owned disk snapshot",
+        "summary": "Delete Computer snapshot",
         "description": "Delete only this explicitly selected snapshot. Does not delete the Computer. Storage usage decreases only after verified usage confirms that storage was released; data still referenced by another asset remains in use. A known in-use dependency returns RESOURCE_CONFLICT (409, no-retry); resolve that cause before explicitly retrying this same target. No force removal of shared references is implied. After UNKNOWN, query this same snapshot ID before another mutation.",
         "x-sdk-method": "computer(id).snapshots.delete",
         "parameters": [
@@ -1733,7 +2577,24 @@
               }
             }
           },
-          "429": { "description": "LIFECYCLE_BUSY before lifecycle dispatch.", "headers": { "Retry-After": { "schema": { "type": "integer", "minimum": 1 } } }, "content": { "application/json": { "schema": { "$ref": "#/components/schemas/Failure" } } } },
+          "429": {
+            "description": "LIFECYCLE_BUSY before lifecycle dispatch.",
+            "headers": {
+              "Retry-After": {
+                "schema": {
+                  "type": "integer",
+                  "minimum": 1
+                }
+              }
+            },
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Failure"
+                }
+              }
+            }
+          },
           "default": {
             "description": "A machine-readable failure. Failure is never HTTP 200. UNKNOWN requires query-first.",
             "content": {
@@ -1744,13 +2605,16 @@
               }
             }
           }
-        }
+        },
+        "tags": [
+          "Snapshots and Storage"
+        ]
       }
     },
     "/v1/computers/{computer_id}/snapshots/{snapshot_id}/restore": {
       "post": {
         "operationId": "snapshotsRestore",
-        "summary": "Restore this snapshot's disk into the same existing Computer",
+        "summary": "Restore Computer snapshot",
         "description": "Destructively replace the current disk state of this existing Computer with its owned disk snapshot. The Computer must already be Stopped. Success returns the same Computer ID in Running state and keeps current Account, API, SSH and Vault authorization. Only disk contents are restored. Legacy assets that cannot be included in current resource accounting cause RESOURCE_CONFLICT. A completed restore is no-retry because replay could discard later writes. After UNKNOWN query the original Computer.",
         "x-sdk-method": "computer(id).snapshots.restore",
         "parameters": [
@@ -1784,7 +2648,24 @@
               }
             }
           },
-          "429": { "description": "LIFECYCLE_BUSY before lifecycle dispatch.", "headers": { "Retry-After": { "schema": { "type": "integer", "minimum": 1 } } }, "content": { "application/json": { "schema": { "$ref": "#/components/schemas/Failure" } } } },
+          "429": {
+            "description": "LIFECYCLE_BUSY before lifecycle dispatch.",
+            "headers": {
+              "Retry-After": {
+                "schema": {
+                  "type": "integer",
+                  "minimum": 1
+                }
+              }
+            },
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Failure"
+                }
+              }
+            }
+          },
           "default": {
             "description": "A machine-readable failure. Failure is never HTTP 200. UNKNOWN requires query-first.",
             "content": {
@@ -1795,14 +2676,17 @@
               }
             }
           }
-        }
+        },
+        "tags": [
+          "Snapshots and Storage"
+        ]
       }
     },
     "/v1/computers/{computer_id}/clone": {
       "post": {
         "operationId": "computersClone",
-        "summary": "Clone a stopped source into a new persistent Computer",
-        "description": "Source must be Stopped. Retain one idempotency key; clone the disk with the source's configured Memory under current Account Memory and Storage admission. The new Computer has a new product ID, machine-id and SSH Host Key; it receives no source Computer SSH authorizations, Share links or Vault grants. Source and child writes are independent. Legacy assets that cannot be included in current resource accounting reject new growth with RESOURCE_CONFLICT; Clone does not resolve this limitation. A lost result is recovered with the same source and idempotency key, never a replacement intent.",
+        "summary": "Clone a Computer",
+        "description": "Source must be Stopped. Retain one idempotency key; clone the disk with the source's configured Memory under current Account Memory, Storage and retained Computer admission. At the retained Computer limit, Clone returns LIMIT_EXCEEDED with dimension persistent_computers. The new Computer has a new product ID, machine-id and SSH Host Key; it receives no source Computer SSH authorizations, Share links or Vault grants. Source and child writes are independent. Legacy assets that cannot be included in current resource accounting reject new growth with RESOURCE_CONFLICT; Clone does not resolve this limitation. A lost result is recovered with the same source and idempotency key, never a replacement intent.",
         "x-sdk-method": "computer(id).clone",
         "parameters": [
           {
@@ -1826,7 +2710,24 @@
               }
             }
           },
-          "429": { "description": "LIFECYCLE_BUSY before lifecycle dispatch.", "headers": { "Retry-After": { "schema": { "type": "integer", "minimum": 1 } } }, "content": { "application/json": { "schema": { "$ref": "#/components/schemas/Failure" } } } },
+          "429": {
+            "description": "LIFECYCLE_BUSY before lifecycle dispatch.",
+            "headers": {
+              "Retry-After": {
+                "schema": {
+                  "type": "integer",
+                  "minimum": 1
+                }
+              }
+            },
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Failure"
+                }
+              }
+            }
+          },
           "default": {
             "description": "A machine-readable failure. Failure is never HTTP 200. UNKNOWN requires query-first.",
             "content": {
@@ -1847,14 +2748,17 @@
               }
             }
           }
-        }
+        },
+        "tags": [
+          "Computers"
+        ]
       }
     },
     "/v1/computers/{computer_id}/storage/reclaim": {
       "post": {
         "operationId": "storageReclaim",
-        "summary": "Reclaim reusable storage on a stopped Computer",
-        "description": "Send an empty body after an explicitly authorized Stop. The action preserves the Computer ID, visible disk contents and snapshots. Product Storage over_limit allows reclaim. Results report observed Account usage before and after. Retained snapshots and concurrent writes can keep usage unchanged or increase it. Read resources.get for the current limit status. After UNKNOWN or a lost response, query this Computer and Account resources before deciding whether to repeat.",
+        "summary": "Reclaim Computer storage",
+        "description": "Reclaims reusable storage on a stopped Computer. Send an empty body after an explicitly authorized Stop. The action preserves the Computer ID, visible disk contents and snapshots. Product Storage over_limit allows reclaim. Results report observed Account usage before and after. Retained snapshots and concurrent writes can keep usage unchanged or increase it. Read resources.get for the current limit status. After UNKNOWN or a lost response, query this Computer and Account resources before deciding whether to repeat.",
         "x-sdk-method": "computer(id).storage.reclaim",
         "parameters": [
           {
@@ -1878,7 +2782,24 @@
               }
             }
           },
-          "429": { "description": "LIFECYCLE_BUSY before lifecycle dispatch.", "headers": { "Retry-After": { "schema": { "type": "integer", "minimum": 1 } } }, "content": { "application/json": { "schema": { "$ref": "#/components/schemas/Failure" } } } },
+          "429": {
+            "description": "LIFECYCLE_BUSY before lifecycle dispatch.",
+            "headers": {
+              "Retry-After": {
+                "schema": {
+                  "type": "integer",
+                  "minimum": 1
+                }
+              }
+            },
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Failure"
+                }
+              }
+            }
+          },
           "default": {
             "description": "STOPPED_REQUIRED or RESOURCE_CONFLICT (409, no-retry) requires an explicit Stop or resolution of concurrent work. STORAGE_RECLAIM_UNSUPPORTED (422, no-retry) preserves the disk; contact support about the affected Computer. STORAGE_RECLAIM_INSUFFICIENT_SPACE (409, no-retry) requires checking resources and authorized cleanup or an upgrade. STORAGE_RECLAIM_FAILED (502, no-retry) preserves the original disk; contact support to investigate. RUNTIME_UNAVAILABLE (502, safe) means the reclaim service is unavailable; contact support before trying again. UNKNOWN (502, query-first) requires checking the Computer and resources.",
             "content": {
@@ -1889,7 +2810,10 @@
               }
             }
           }
-        }
+        },
+        "tags": [
+          "Snapshots and Storage"
+        ]
       }
     },
     "/v1/vault/secrets": {
@@ -1901,52 +2825,113 @@
         "responses": {
           "200": {
             "description": "Create a Vault Secret",
-            "content": {"application/json": {"schema": {"$ref": "#/components/schemas/VaultCreateResult"}}}
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/VaultCreateResult"
+                }
+              }
+            }
           },
           "default": {
             "description": "Machine-readable failure.",
-            "content": {"application/json": {"schema": {"$ref": "#/components/schemas/Failure"}}}
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Failure"
+                }
+              }
+            }
           }
         },
         "requestBody": {
           "required": true,
-          "content": {"application/json": {"schema": {"$ref": "#/components/schemas/VaultCreateInput"}}}
-        }
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/VaultCreateInput"
+              }
+            }
+          }
+        },
+        "tags": [
+          "Vault and Secrets"
+        ]
       },
       "get": {
         "operationId": "vaultList",
-        "summary": "List Vault Secret metadata",
+        "summary": "List Vault Secrets",
         "description": "List this Account's Secrets. Responses contain metadata only.",
         "x-sdk-method": "vault.list",
         "responses": {
           "200": {
             "description": "List Vault Secret metadata",
-            "content": {"application/json": {"schema": {"$ref": "#/components/schemas/VaultListResult"}}}
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/VaultListResult"
+                }
+              }
+            }
           },
           "default": {
             "description": "Machine-readable failure.",
-            "content": {"application/json": {"schema": {"$ref": "#/components/schemas/Failure"}}}
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Failure"
+                }
+              }
+            }
           }
-        }
+        },
+        "tags": [
+          "Vault and Secrets"
+        ]
       }
     },
     "/v1/vault/secrets/{secret_id}": {
       "get": {
         "operationId": "vaultGet",
-        "summary": "Get Vault Secret metadata",
+        "summary": "Get a Vault Secret",
         "description": "Read metadata for one owned Secret.",
         "x-sdk-method": "vault.get",
         "responses": {
           "200": {
             "description": "Get Vault Secret metadata",
-            "content": {"application/json": {"schema": {"$ref": "#/components/schemas/VaultSecretResult"}}}
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/VaultSecretResult"
+                }
+              }
+            }
           },
           "default": {
             "description": "Machine-readable failure.",
-            "content": {"application/json": {"schema": {"$ref": "#/components/schemas/Failure"}}}
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Failure"
+                }
+              }
+            }
           }
         },
-        "parameters": [{"name": "secret_id", "in": "path", "required": true, "schema": {"type": "string", "minLength": 1}}]
+        "parameters": [
+          {
+            "name": "secret_id",
+            "in": "path",
+            "required": true,
+            "schema": {
+              "type": "string",
+              "minLength": 1
+            }
+          }
+        ],
+        "tags": [
+          "Vault and Secrets"
+        ]
       },
       "delete": {
         "operationId": "vaultDelete",
@@ -1956,14 +2941,39 @@
         "responses": {
           "200": {
             "description": "Delete a Vault Secret",
-            "content": {"application/json": {"schema": {"$ref": "#/components/schemas/DeletedResult"}}}
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/DeletedResult"
+                }
+              }
+            }
           },
           "default": {
             "description": "Machine-readable failure.",
-            "content": {"application/json": {"schema": {"$ref": "#/components/schemas/Failure"}}}
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Failure"
+                }
+              }
+            }
           }
         },
-        "parameters": [{"name": "secret_id", "in": "path", "required": true, "schema": {"type": "string", "minLength": 1}}]
+        "parameters": [
+          {
+            "name": "secret_id",
+            "in": "path",
+            "required": true,
+            "schema": {
+              "type": "string",
+              "minLength": 1
+            }
+          }
+        ],
+        "tags": [
+          "Vault and Secrets"
+        ]
       }
     },
     "/v1/vault/secrets/{secret_id}/rotate": {
@@ -1975,128 +2985,345 @@
         "responses": {
           "200": {
             "description": "Rotate a Vault Secret",
-            "content": {"application/json": {"schema": {"$ref": "#/components/schemas/VaultRotationResult"}}}
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/VaultRotationResult"
+                }
+              }
+            }
           },
           "default": {
             "description": "Machine-readable failure.",
-            "content": {"application/json": {"schema": {"$ref": "#/components/schemas/Failure"}}}
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Failure"
+                }
+              }
+            }
           }
         },
-        "parameters": [{"name": "secret_id", "in": "path", "required": true, "schema": {"type": "string", "minLength": 1}}],
+        "parameters": [
+          {
+            "name": "secret_id",
+            "in": "path",
+            "required": true,
+            "schema": {
+              "type": "string",
+              "minLength": 1
+            }
+          }
+        ],
         "requestBody": {
           "required": true,
-          "content": {"application/json": {"schema": {"$ref": "#/components/schemas/VaultRotateInput"}}}
-        }
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/VaultRotateInput"
+              }
+            }
+          }
+        },
+        "tags": [
+          "Vault and Secrets"
+        ]
       }
     },
     "/v1/computers/{computer_id}/secret-grants": {
       "get": {
         "operationId": "computerSecretGrantsList",
-        "summary": "List Machine Secret grants",
+        "summary": "List Computer secret grants",
         "description": "Read current grants and whether each is live, applies on the next Start, or requires an explicit restart.",
         "x-sdk-method": "computer(id).secretGrants.list",
         "responses": {
           "200": {
             "description": "List Machine Secret grants",
-            "content": {"application/json": {"schema": {"$ref": "#/components/schemas/VaultGrantsResult"}}}
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/VaultGrantsResult"
+                }
+              }
+            }
           },
           "default": {
             "description": "Machine-readable failure.",
-            "content": {"application/json": {"schema": {"$ref": "#/components/schemas/Failure"}}}
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Failure"
+                }
+              }
+            }
           }
         },
-        "parameters": [{"name": "computer_id", "in": "path", "required": true, "schema": {"type": "string", "minLength": 1}}]
+        "parameters": [
+          {
+            "name": "computer_id",
+            "in": "path",
+            "required": true,
+            "schema": {
+              "type": "string",
+              "minLength": 1
+            }
+          }
+        ],
+        "tags": [
+          "Vault and Secrets"
+        ]
       }
     },
     "/v1/computers/{computer_id}/secret-grants/{secret_id}": {
       "put": {
         "operationId": "computerSecretGrantsGrant",
-        "summary": "Grant a Secret to a Machine",
+        "summary": "Grant Computer secret",
         "description": "Grant one owned Secret with its existing allowed-host policy. Each Machine supports up to 16 grants. Honor the returned disposition. Sandboxes start with zero grants. If the result is uncertain, UNKNOWN with query-first identifies the Machine. Read Secret metadata and the Machine's grant dispositions before another mutation.",
         "x-sdk-method": "computer(id).secretGrants.grant",
         "responses": {
           "200": {
             "description": "Grant a Secret to a Machine",
-            "content": {"application/json": {"schema": {"$ref": "#/components/schemas/VaultGrantChangeResult"}}}
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/VaultGrantChangeResult"
+                }
+              }
+            }
           },
           "default": {
             "description": "Machine-readable failure.",
-            "content": {"application/json": {"schema": {"$ref": "#/components/schemas/Failure"}}}
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Failure"
+                }
+              }
+            }
           }
         },
-        "parameters": [{"name": "computer_id", "in": "path", "required": true, "schema": {"type": "string", "minLength": 1}}, {"name": "secret_id", "in": "path", "required": true, "schema": {"type": "string", "minLength": 1}}]
+        "parameters": [
+          {
+            "name": "computer_id",
+            "in": "path",
+            "required": true,
+            "schema": {
+              "type": "string",
+              "minLength": 1
+            }
+          },
+          {
+            "name": "secret_id",
+            "in": "path",
+            "required": true,
+            "schema": {
+              "type": "string",
+              "minLength": 1
+            }
+          }
+        ],
+        "tags": [
+          "Vault and Secrets"
+        ]
       },
       "delete": {
         "operationId": "computerSecretGrantsRevoke",
-        "summary": "Revoke a Machine Secret grant",
+        "summary": "Revoke Computer secret",
         "description": "Remove substitution for future connections and delete the grant. Existing connections can retain their earlier settings until closed. If the result is uncertain, UNKNOWN with query-first identifies the Machine. Read Secret metadata and the Machine's grant dispositions before another mutation.",
         "x-sdk-method": "computer(id).secretGrants.revoke",
         "responses": {
           "200": {
             "description": "Revoke a Machine Secret grant",
-            "content": {"application/json": {"schema": {"$ref": "#/components/schemas/VaultGrantChangeResult"}}}
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/VaultGrantChangeResult"
+                }
+              }
+            }
           },
           "default": {
             "description": "Machine-readable failure.",
-            "content": {"application/json": {"schema": {"$ref": "#/components/schemas/Failure"}}}
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Failure"
+                }
+              }
+            }
           }
         },
-        "parameters": [{"name": "computer_id", "in": "path", "required": true, "schema": {"type": "string", "minLength": 1}}, {"name": "secret_id", "in": "path", "required": true, "schema": {"type": "string", "minLength": 1}}]
+        "parameters": [
+          {
+            "name": "computer_id",
+            "in": "path",
+            "required": true,
+            "schema": {
+              "type": "string",
+              "minLength": 1
+            }
+          },
+          {
+            "name": "secret_id",
+            "in": "path",
+            "required": true,
+            "schema": {
+              "type": "string",
+              "minLength": 1
+            }
+          }
+        ],
+        "tags": [
+          "Vault and Secrets"
+        ]
       }
     },
     "/v1/sandboxes/{sandbox_id}/secret-grants": {
       "get": {
         "operationId": "sandboxSecretGrantsList",
-        "summary": "List Machine Secret grants",
+        "summary": "List Sandbox secret grants",
         "description": "Read current grants and whether each is live, applies on the next Start, or requires an explicit restart.",
         "x-sdk-method": "sandbox(id).secretGrants.list",
         "responses": {
           "200": {
             "description": "List Machine Secret grants",
-            "content": {"application/json": {"schema": {"$ref": "#/components/schemas/VaultGrantsResult"}}}
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/VaultGrantsResult"
+                }
+              }
+            }
           },
           "default": {
             "description": "Machine-readable failure.",
-            "content": {"application/json": {"schema": {"$ref": "#/components/schemas/Failure"}}}
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Failure"
+                }
+              }
+            }
           }
         },
-        "parameters": [{"name": "sandbox_id", "in": "path", "required": true, "schema": {"type": "string", "minLength": 1}}]
+        "parameters": [
+          {
+            "name": "sandbox_id",
+            "in": "path",
+            "required": true,
+            "schema": {
+              "type": "string",
+              "minLength": 1
+            }
+          }
+        ],
+        "tags": [
+          "Vault and Secrets"
+        ]
       }
     },
     "/v1/sandboxes/{sandbox_id}/secret-grants/{secret_id}": {
       "put": {
         "operationId": "sandboxSecretGrantsGrant",
-        "summary": "Grant a Secret to a Machine",
+        "summary": "Grant Sandbox secret",
         "description": "Grant one owned Secret with its existing allowed-host policy. Each Machine supports up to 16 grants. Honor the returned disposition. Sandboxes start with zero grants. If the result is uncertain, UNKNOWN with query-first identifies the Machine. Read Secret metadata and the Machine's grant dispositions before another mutation.",
         "x-sdk-method": "sandbox(id).secretGrants.grant",
         "responses": {
           "200": {
             "description": "Grant a Secret to a Machine",
-            "content": {"application/json": {"schema": {"$ref": "#/components/schemas/VaultGrantChangeResult"}}}
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/VaultGrantChangeResult"
+                }
+              }
+            }
           },
           "default": {
             "description": "Machine-readable failure.",
-            "content": {"application/json": {"schema": {"$ref": "#/components/schemas/Failure"}}}
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Failure"
+                }
+              }
+            }
           }
         },
-        "parameters": [{"name": "sandbox_id", "in": "path", "required": true, "schema": {"type": "string", "minLength": 1}}, {"name": "secret_id", "in": "path", "required": true, "schema": {"type": "string", "minLength": 1}}]
+        "parameters": [
+          {
+            "name": "sandbox_id",
+            "in": "path",
+            "required": true,
+            "schema": {
+              "type": "string",
+              "minLength": 1
+            }
+          },
+          {
+            "name": "secret_id",
+            "in": "path",
+            "required": true,
+            "schema": {
+              "type": "string",
+              "minLength": 1
+            }
+          }
+        ],
+        "tags": [
+          "Vault and Secrets"
+        ]
       },
       "delete": {
         "operationId": "sandboxSecretGrantsRevoke",
-        "summary": "Revoke a Machine Secret grant",
+        "summary": "Revoke Sandbox secret",
         "description": "Remove substitution for future connections and delete the grant. Existing connections can retain their earlier settings until closed. If the result is uncertain, UNKNOWN with query-first identifies the Machine. Read Secret metadata and the Machine's grant dispositions before another mutation.",
         "x-sdk-method": "sandbox(id).secretGrants.revoke",
         "responses": {
           "200": {
             "description": "Revoke a Machine Secret grant",
-            "content": {"application/json": {"schema": {"$ref": "#/components/schemas/VaultGrantChangeResult"}}}
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/VaultGrantChangeResult"
+                }
+              }
+            }
           },
           "default": {
             "description": "Machine-readable failure.",
-            "content": {"application/json": {"schema": {"$ref": "#/components/schemas/Failure"}}}
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Failure"
+                }
+              }
+            }
           }
         },
-        "parameters": [{"name": "sandbox_id", "in": "path", "required": true, "schema": {"type": "string", "minLength": 1}}, {"name": "secret_id", "in": "path", "required": true, "schema": {"type": "string", "minLength": 1}}]
+        "parameters": [
+          {
+            "name": "sandbox_id",
+            "in": "path",
+            "required": true,
+            "schema": {
+              "type": "string",
+              "minLength": 1
+            }
+          },
+          {
+            "name": "secret_id",
+            "in": "path",
+            "required": true,
+            "schema": {
+              "type": "string",
+              "minLength": 1
+            }
+          }
+        ],
+        "tags": [
+          "Vault and Secrets"
+        ]
       }
     }
   },
@@ -2340,6 +3567,7 @@
           "NOT_RUNNING",
           "EXEC_BUSY",
           "LIFECYCLE_BUSY",
+          "RATE_LIMITED",
           "EXEC_FAILED",
           "UNKNOWN",
           "RUNTIME_UNAVAILABLE",
@@ -2358,7 +3586,7 @@
           "STORAGE_RECLAIM_FAILED",
           "VAULT_UNAVAILABLE"
         ],
-        "description": "Stable public errors. UNKNOWN (control API HTTP 502, query-first) requires checking the original resource or command effect before another mutation. EXEC_BUSY (HTTP 429, safe) means the Account command capacity was unavailable before dispatch. LIFECYCLE_BUSY (HTTP 429, safe) means the lifecycle action was rejected before dispatch. Wait at least the Retry-After header or its equal JSON field error.retry_after_seconds before retrying either error. If the original intent is still needed, retry explicitly with the same request and, when present, the original idempotency key. SANDBOX_NOT_ENABLED means the Account entitlement does not permit Sandbox creation and is not ordinary Memory pressure. AUTH_UNAVAILABLE (HTTP 503, safe) means a Clerk Human session could not be checked and no product action was dispatched. STORAGE_LIMIT_EXCEEDED rejects growth while Product used >= limit; original Start remains allowed subject to Account eligibility and available capacity. STOPPED_REQUIRED requires an explicit normal Stop. RESIZE_UNSUPPORTED means that Memory change is not supported for the Computer. RESOURCE_CONFLICT (HTTP 409, no-retry) means an observed dependency prevents completion; resolve the reported cause before another explicit attempt. It is distinct from an UNKNOWN physical outcome. ENTITLEMENT_REQUIRED (403, no-retry) means there is no active entitlement; read resources.get. ENTITLEMENT_PENDING (409, safe) means previous expiry or cleanup must settle before redemption. INVITE_UNAVAILABLE (404, no-retry) intentionally does not distinguish invalid, revoked, exhausted or already-used codes. VAULT_UNAVAILABLE (HTTP 503, no-retry) means Vault is unavailable; contact support before attempting further Secret changes."
+        "description": "Stable public errors. UNKNOWN (control API HTTP 502, query-first) requires checking the original resource or command effect before another mutation. EXEC_BUSY (HTTP 429, safe) means the Account command capacity was unavailable before dispatch. LIFECYCLE_BUSY (HTTP 429, safe) means the lifecycle action was rejected before dispatch. RATE_LIMITED (HTTP 429, safe) means a bounded public/Human action was rejected before lookup or mutation; wait before another explicit attempt. Wait at least the Retry-After header or its equal JSON field error.retry_after_seconds before retrying any HTTP 429 error. If the original intent is still needed, retry explicitly with the same request and, when present, the original idempotency key. SANDBOX_NOT_ENABLED means the Account entitlement does not permit Sandbox creation and is not ordinary Memory pressure. AUTH_UNAVAILABLE (HTTP 503, safe) means a Clerk Human session could not be checked and no product action was dispatched. STORAGE_LIMIT_EXCEEDED rejects growth while Product used >= limit; original Start remains allowed subject to Account eligibility and available capacity. STOPPED_REQUIRED requires an explicit normal Stop. RESIZE_UNSUPPORTED means that Memory change is not supported for the Computer. RESOURCE_CONFLICT (HTTP 409, no-retry) means an observed dependency prevents completion; resolve the reported cause before another explicit attempt. It is distinct from an UNKNOWN physical outcome. ENTITLEMENT_REQUIRED (403, no-retry) means there is no active entitlement; read resources.get. ENTITLEMENT_PENDING (409, safe) means previous expiry or cleanup must settle before redemption. INVITE_UNAVAILABLE (404, no-retry) intentionally does not distinguish invalid, revoked, exhausted or already-used codes. VAULT_UNAVAILABLE (HTTP 503, no-retry) means Vault is unavailable; contact support before attempting further Secret changes."
       },
       "ComputerState": {
         "type": "string",
@@ -2398,14 +3626,33 @@
       "ComputerMetadataInput": {
         "type": "object",
         "additionalProperties": false,
-        "required": ["display_name"],
-        "properties": { "display_name": { "type": "string", "maxLength": 80, "pattern": "^(?![\\s\\S]*[\\u0000-\\u001F\\u007F-\\u009F])", "description": "The raw name may contain up to 80 Unicode code points and must be free of control characters. Leading and trailing whitespace is trimmed after validation. An empty result clears the label." } }
+        "required": [
+          "display_name"
+        ],
+        "properties": {
+          "display_name": {
+            "type": "string",
+            "maxLength": 80,
+            "pattern": "^(?![\\s\\S]*[\\u0000-\\u001F\\u007F-\\u009F])",
+            "description": "The raw name may contain up to 80 Unicode code points and must be free of control characters. Leading and trailing whitespace is trimmed after validation. An empty result clears the label."
+          }
+        }
       },
       "ComputerMetadata": {
         "type": "object",
         "additionalProperties": false,
-        "required": ["id", "display_name"],
-        "properties": { "id": { "type": "string" }, "display_name": { "type": "string" } }
+        "required": [
+          "id",
+          "display_name"
+        ],
+        "properties": {
+          "id": {
+            "type": "string"
+          },
+          "display_name": {
+            "type": "string"
+          }
+        }
       },
       "SandboxStopReason": {
         "type": "string",
@@ -2805,28 +4052,46 @@
           "retry_after_seconds": {
             "type": "integer",
             "minimum": 1,
-            "description": "Backoff in seconds, equal to the Retry-After header on EXEC_BUSY or LIFECYCLE_BUSY (HTTP 429, safe). No action was dispatched."
+            "description": "Backoff in seconds, equal to the Retry-After header on HTTP 429 errors such as EXEC_BUSY, LIFECYCLE_BUSY or RATE_LIMITED. No action was dispatched."
           },
-          "limit": { "$ref": "#/components/schemas/LimitReason" }
+          "limit": {
+            "$ref": "#/components/schemas/LimitReason"
+          }
         }
       },
       "LimitDimension": {
         "type": "string",
-        "enum": ["memory", "reserved_intents", "share_records", "secret_grants"],
-        "description": "memory covers the Account's configured Memory and shared-pool admission. reserved_intents counts accepted Computer, Sandbox and Snapshot creation requests not yet started. share_records counts retained Account Share entries, including revoked and expired entries until removal. secret_grants counts saved grants on the target Machine."
+        "enum": [
+          "memory",
+          "persistent_computers",
+          "reserved_intents",
+          "share_records",
+          "secret_grants"
+        ],
+        "description": "memory covers the Account's configured Memory and shared-pool admission. persistent_computers counts retained persistent Computer products for the Account, including stopped/reserved/pending Computers until Delete removes the product record; Sandboxes are separate. reserved_intents counts accepted Computer, Sandbox and Snapshot creation requests not yet started. share_records counts retained Account Share entries, including revoked and expired entries until removal. secret_grants counts saved grants on the target Machine."
       },
       "LimitScope": {
         "type": "string",
-        "enum": ["account", "machine"],
+        "enum": [
+          "account",
+          "machine"
+        ],
         "description": "The scope in which the limit was enforced."
       },
       "LimitReason": {
         "type": "object",
         "additionalProperties": false,
-        "required": ["dimension", "scope"],
+        "required": [
+          "dimension",
+          "scope"
+        ],
         "properties": {
-          "dimension": { "$ref": "#/components/schemas/LimitDimension" },
-          "scope": { "$ref": "#/components/schemas/LimitScope" }
+          "dimension": {
+            "$ref": "#/components/schemas/LimitDimension"
+          },
+          "scope": {
+            "$ref": "#/components/schemas/LimitScope"
+          }
         },
         "description": "The limit that rejected the action with LIMIT_EXCEEDED (HTTP 409, no-retry)."
       },
@@ -2867,10 +4132,24 @@
           "result"
         ],
         "properties": {
-          "ok": { "type": "boolean", "enum": [true] },
-          "resource_id": { "type": "string" },
-          "retry": { "type": "string", "enum": ["safe"] },
-          "result": { "$ref": "#/components/schemas/Sandbox" }
+          "ok": {
+            "type": "boolean",
+            "enum": [
+              true
+            ]
+          },
+          "resource_id": {
+            "type": "string"
+          },
+          "retry": {
+            "type": "string",
+            "enum": [
+              "safe"
+            ]
+          },
+          "result": {
+            "$ref": "#/components/schemas/Sandbox"
+          }
         }
       },
       "SandboxesResult": {
@@ -2883,12 +4162,26 @@
           "result"
         ],
         "properties": {
-          "ok": { "type": "boolean", "enum": [true] },
-          "resource_id": { "type": "string" },
-          "retry": { "type": "string", "enum": ["safe"] },
+          "ok": {
+            "type": "boolean",
+            "enum": [
+              true
+            ]
+          },
+          "resource_id": {
+            "type": "string"
+          },
+          "retry": {
+            "type": "string",
+            "enum": [
+              "safe"
+            ]
+          },
           "result": {
             "type": "array",
-            "items": { "$ref": "#/components/schemas/Sandbox" }
+            "items": {
+              "$ref": "#/components/schemas/Sandbox"
+            }
           }
         }
       },
@@ -2925,12 +4218,31 @@
       "ComputerMetadataResult": {
         "type": "object",
         "additionalProperties": false,
-        "required": ["ok", "resource_id", "retry", "result"],
+        "required": [
+          "ok",
+          "resource_id",
+          "retry",
+          "result"
+        ],
         "properties": {
-          "ok": { "type": "boolean", "enum": [true] },
-          "resource_id": { "type": "string" },
-          "retry": { "type": "string", "enum": ["no-retry"] },
-          "result": { "$ref": "#/components/schemas/ComputerMetadata" }
+          "ok": {
+            "type": "boolean",
+            "enum": [
+              true
+            ]
+          },
+          "resource_id": {
+            "type": "string"
+          },
+          "retry": {
+            "type": "string",
+            "enum": [
+              "no-retry"
+            ]
+          },
+          "result": {
+            "$ref": "#/components/schemas/ComputerMetadata"
+          }
         }
       },
       "ComputersResult": {
@@ -3334,44 +4646,127 @@
         }
       },
       "PreviewInput": {
-        "type": "object", "additionalProperties": false, "required": ["port"],
+        "type": "object",
+        "additionalProperties": false,
+        "required": [
+          "port"
+        ],
         "properties": {
-          "port": { "type": "integer", "format": "uint32", "minimum": 1, "maximum": 65535,
-                    "description": "Computer localhost web port, reachable at 127.0.0.1. Ports 6080 and 5901 are unavailable for Preview. An arbitrary hostname cannot be supplied." }
+          "port": {
+            "type": "integer",
+            "format": "uint32",
+            "minimum": 1,
+            "maximum": 65535,
+            "description": "Computer localhost web port, reachable at 127.0.0.1. Ports 6080 and 5901 are unavailable for Preview. An arbitrary hostname cannot be supplied."
+          }
         }
       },
       "PreviewEndpoint": {
-        "type": "object", "additionalProperties": false, "required": ["computer_id", "port", "private_url"],
+        "type": "object",
+        "additionalProperties": false,
+        "required": [
+          "computer_id",
+          "port",
+          "private_url"
+        ],
         "properties": {
-          "computer_id": { "type": "string" },
-          "port": { "type": "integer", "format": "uint32", "minimum": 1, "maximum": 65535 },
-          "private_url": { "type": "string", "description": "Private runtime-origin URL for this Computer port. Treat it as a credential; revoke it with Preview close. After a service restart, obtain a new Preview URL if the previous one is no longer available. It is not an Account API Key." }
+          "computer_id": {
+            "type": "string"
+          },
+          "port": {
+            "type": "integer",
+            "format": "uint32",
+            "minimum": 1,
+            "maximum": 65535
+          },
+          "private_url": {
+            "type": "string",
+            "description": "Private runtime-origin URL for this Computer port. Treat it as a credential; revoke it with Preview close. After a service restart, obtain a new Preview URL if the previous one is no longer available. It is not an Account API Key."
+          }
         }
       },
       "PreviewClosed": {
-        "type": "object", "additionalProperties": false, "required": ["computer_id", "port", "closed"],
+        "type": "object",
+        "additionalProperties": false,
+        "required": [
+          "computer_id",
+          "port",
+          "closed"
+        ],
         "properties": {
-          "computer_id": { "type": "string" },
-          "port": { "type": "integer", "format": "uint32", "minimum": 1, "maximum": 65535 },
-          "closed": { "type": "boolean", "description": "Whether an active Preview route was removed." }
+          "computer_id": {
+            "type": "string"
+          },
+          "port": {
+            "type": "integer",
+            "format": "uint32",
+            "minimum": 1,
+            "maximum": 65535
+          },
+          "closed": {
+            "type": "boolean",
+            "description": "Whether an active Preview route was removed."
+          }
         }
       },
       "PreviewEndpointResult": {
-        "type": "object", "additionalProperties": false, "required": ["ok", "resource_id", "retry", "result"],
+        "type": "object",
+        "additionalProperties": false,
+        "required": [
+          "ok",
+          "resource_id",
+          "retry",
+          "result"
+        ],
         "properties": {
-          "ok": { "type": "boolean", "enum": [true] },
-          "resource_id": { "type": "string" },
-          "retry": { "type": "string", "enum": ["safe"] },
-          "result": { "$ref": "#/components/schemas/PreviewEndpoint" }
+          "ok": {
+            "type": "boolean",
+            "enum": [
+              true
+            ]
+          },
+          "resource_id": {
+            "type": "string"
+          },
+          "retry": {
+            "type": "string",
+            "enum": [
+              "safe"
+            ]
+          },
+          "result": {
+            "$ref": "#/components/schemas/PreviewEndpoint"
+          }
         }
       },
       "PreviewClosedResult": {
-        "type": "object", "additionalProperties": false, "required": ["ok", "resource_id", "retry", "result"],
+        "type": "object",
+        "additionalProperties": false,
+        "required": [
+          "ok",
+          "resource_id",
+          "retry",
+          "result"
+        ],
         "properties": {
-          "ok": { "type": "boolean", "enum": [true] },
-          "resource_id": { "type": "string" },
-          "retry": { "type": "string", "enum": ["safe"] },
-          "result": { "$ref": "#/components/schemas/PreviewClosed" }
+          "ok": {
+            "type": "boolean",
+            "enum": [
+              true
+            ]
+          },
+          "resource_id": {
+            "type": "string"
+          },
+          "retry": {
+            "type": "string",
+            "enum": [
+              "safe"
+            ]
+          },
+          "result": {
+            "$ref": "#/components/schemas/PreviewClosed"
+          }
         }
       },
       "SshEndpoint": {
@@ -3510,85 +4905,223 @@
       },
       "NetworkClass": {
         "type": "string",
-        "enum": ["free", "paid"],
+        "enum": [
+          "free",
+          "paid"
+        ],
         "description": "Shared-egress and Guest Internet Fair Use class. The desired plan class and the effective assignment class can differ until the next eligible Start."
       },
       "NetworkEntitlement": {
         "type": "object",
         "additionalProperties": false,
-        "required": ["class", "normal_mbps", "stage1_after_bytes", "stage1_mbps", "stage2_after_bytes", "stage2_mbps"],
+        "required": [
+          "class",
+          "normal_mbps",
+          "stage1_after_bytes",
+          "stage1_mbps",
+          "stage2_after_bytes",
+          "stage2_mbps"
+        ],
         "properties": {
-          "class": { "$ref": "#/components/schemas/NetworkClass" },
-          "normal_mbps": { "type": "integer", "format": "uint64", "minimum": 0, "maximum": 9007199254740991 },
-          "stage1_after_bytes": { "type": "integer", "format": "uint64", "minimum": 0, "maximum": 9007199254740991 },
-          "stage1_mbps": { "type": "integer", "format": "uint64", "minimum": 0, "maximum": 9007199254740991 },
-          "stage2_after_bytes": { "type": "integer", "format": "uint64", "minimum": 0, "maximum": 9007199254740991 },
-          "stage2_mbps": { "type": "integer", "format": "uint64", "minimum": 0, "maximum": 9007199254740991 }
+          "class": {
+            "$ref": "#/components/schemas/NetworkClass"
+          },
+          "normal_mbps": {
+            "type": "integer",
+            "format": "uint64",
+            "minimum": 0,
+            "maximum": 9007199254740991
+          },
+          "stage1_after_bytes": {
+            "type": "integer",
+            "format": "uint64",
+            "minimum": 0,
+            "maximum": 9007199254740991
+          },
+          "stage1_mbps": {
+            "type": "integer",
+            "format": "uint64",
+            "minimum": 0,
+            "maximum": 9007199254740991
+          },
+          "stage2_after_bytes": {
+            "type": "integer",
+            "format": "uint64",
+            "minimum": 0,
+            "maximum": 9007199254740991
+          },
+          "stage2_mbps": {
+            "type": "integer",
+            "format": "uint64",
+            "minimum": 0,
+            "maximum": 9007199254740991
+          }
         },
         "description": "Guest Internet RX+TX Fair Use policy for the given class. Compare the desired plan policy with the current effective policy when they differ. Crossing a threshold reduces the configured rate without disconnecting the Account."
       },
       "NetworkObservationStatus": {
         "type": "string",
-        "enum": ["known", "partial"],
+        "enum": [
+          "known",
+          "partial"
+        ],
         "description": "known includes an observed current-month counter and a verified Account rate cap. partial includes the verified cap while the current-month counter remains unavailable."
       },
       "AccountNetworkView": {
         "type": "object",
         "additionalProperties": false,
-        "required": ["utc_month", "status", "account_rate_cap_bps", "effective_policy", "observed_at_ms"],
+        "required": [
+          "utc_month",
+          "status",
+          "account_rate_cap_bps",
+          "effective_policy",
+          "observed_at_ms"
+        ],
         "properties": {
-          "utc_month": { "type": "string", "description": "UTC calendar month in YYYY-MM form. Account Fair Use resets at the start of this month." },
-          "status": { "$ref": "#/components/schemas/NetworkObservationStatus" },
-          "egress_usage_bytes": { "type": "integer", "format": "uint64", "minimum": 0, "maximum": 9007199254740991, "description": "Observed Account Guest Internet RX+TX bytes in the current UTC month. Omitted if complete Account usage cannot be determined." },
-          "account_rate_cap_bps": { "type": "integer", "format": "uint64", "minimum": 0, "maximum": 9007199254740991, "description": "Verified current Account bandwidth cap in bits per second. Shared capacity and platform traffic protection may reduce delivered throughput." },
-          "effective_policy": { "$ref": "#/components/schemas/NetworkEntitlement" },
-          "observed_at_ms": { "type": "integer", "format": "uint64", "minimum": 0, "maximum": 9007199254740991, "description": "Unix milliseconds when network usage and rate were observed. The API returns only recent samples for the current UTC month." }
+          "utc_month": {
+            "type": "string",
+            "description": "UTC calendar month in YYYY-MM form. Account Fair Use resets at the start of this month."
+          },
+          "status": {
+            "$ref": "#/components/schemas/NetworkObservationStatus"
+          },
+          "egress_usage_bytes": {
+            "type": "integer",
+            "format": "uint64",
+            "minimum": 0,
+            "maximum": 9007199254740991,
+            "description": "Observed Account Guest Internet RX+TX bytes in the current UTC month. Omitted if complete Account usage cannot be determined."
+          },
+          "account_rate_cap_bps": {
+            "type": "integer",
+            "format": "uint64",
+            "minimum": 0,
+            "maximum": 9007199254740991,
+            "description": "Verified current Account bandwidth cap in bits per second. Shared capacity and platform traffic protection may reduce delivered throughput."
+          },
+          "effective_policy": {
+            "$ref": "#/components/schemas/NetworkEntitlement"
+          },
+          "observed_at_ms": {
+            "type": "integer",
+            "format": "uint64",
+            "minimum": 0,
+            "maximum": 9007199254740991,
+            "description": "Unix milliseconds when network usage and rate were observed. The API returns only recent samples for the current UTC month."
+          }
         },
         "description": "Recent verified Account network observations. Resources omits network when usage coverage or a verified rate reading is unavailable. Readings older than 30 seconds are not returned. The desired plan policy is available separately in network_entitlement."
       },
       "MachineCount": {
         "type": "object",
         "additionalProperties": false,
-        "required": ["total", "reserved", "pending", "occupied"],
+        "required": [
+          "total",
+          "reserved",
+          "pending",
+          "occupied"
+        ],
         "properties": {
-          "total": { "type": "integer", "format": "uint64", "minimum": 0, "description": "Retained Machines, including stopped Machines and the reserved and pending subsets. Snapshots are excluded." },
-          "reserved": { "type": "integer", "format": "uint64", "minimum": 0, "description": "Accepted creation requests not yet started. Already included in total." },
-          "pending": { "type": "integer", "format": "uint64", "minimum": 0, "description": "Machines with an unconfirmed lifecycle transition, excluding reserved creation requests. Already included in total and may also count in occupied." },
-          "occupied": { "type": "integer", "format": "uint64", "minimum": 0, "description": "Machines currently charged to the running Memory pool, including pending and unknown states whose Memory is held conservatively." },
-          "resident": { "type": "integer", "format": "uint64", "minimum": 0, "description": "Machines observed Running, Starting, Paused or Draining in this group. Omitted when any Machine's residency cannot be determined." }
+          "total": {
+            "type": "integer",
+            "format": "uint64",
+            "minimum": 0,
+            "description": "Retained Machines, including stopped Machines and the reserved and pending subsets. Snapshots are excluded."
+          },
+          "reserved": {
+            "type": "integer",
+            "format": "uint64",
+            "minimum": 0,
+            "description": "Accepted creation requests not yet started. Already included in total."
+          },
+          "pending": {
+            "type": "integer",
+            "format": "uint64",
+            "minimum": 0,
+            "description": "Machines with an unconfirmed lifecycle transition, excluding reserved creation requests. Already included in total and may also count in occupied."
+          },
+          "occupied": {
+            "type": "integer",
+            "format": "uint64",
+            "minimum": 0,
+            "description": "Machines currently charged to the running Memory pool, including pending and unknown states whose Memory is held conservatively."
+          },
+          "resident": {
+            "type": "integer",
+            "format": "uint64",
+            "minimum": 0,
+            "description": "Machines observed Running, Starting, Paused or Draining in this group. Omitted when any Machine's residency cannot be determined."
+          }
         }
       },
       "MachineCountView": {
         "type": "object",
         "additionalProperties": false,
-        "required": ["computers", "sandboxes"],
+        "required": [
+          "computers",
+          "sandboxes"
+        ],
         "properties": {
-          "computers": { "$ref": "#/components/schemas/MachineCount" },
-          "sandboxes": { "$ref": "#/components/schemas/MachineCount" }
+          "computers": {
+            "$ref": "#/components/schemas/MachineCount"
+          },
+          "sandboxes": {
+            "$ref": "#/components/schemas/MachineCount"
+          }
         }
       },
       "MachineCountKind": {
         "type": "string",
-        "enum": ["all", "computer", "sandbox"]
+        "enum": [
+          "all",
+          "computer",
+          "sandbox"
+        ]
       },
       "MachineCountScope": {
         "type": "string",
-        "enum": ["retained", "resident"]
+        "enum": [
+          "retained",
+          "resident"
+        ]
       },
       "MachineCountSource": {
         "type": "string",
-        "enum": ["entitlement", "platform"]
+        "enum": [
+          "entitlement",
+          "platform"
+        ]
       },
       "MachineCountConstraint": {
         "type": "object",
         "additionalProperties": false,
-        "required": ["kind", "scope", "source", "limit"],
+        "required": [
+          "kind",
+          "scope",
+          "source",
+          "limit"
+        ],
         "properties": {
-          "kind": { "$ref": "#/components/schemas/MachineCountKind" },
-          "scope": { "$ref": "#/components/schemas/MachineCountScope" },
-          "source": { "$ref": "#/components/schemas/MachineCountSource" },
-          "limit": { "type": "integer", "format": "uint64", "minimum": 0 },
-          "used": { "type": "integer", "format": "uint64", "minimum": 0, "description": "Usage in this constraint's scope when observable." }
+          "kind": {
+            "$ref": "#/components/schemas/MachineCountKind"
+          },
+          "scope": {
+            "$ref": "#/components/schemas/MachineCountScope"
+          },
+          "source": {
+            "$ref": "#/components/schemas/MachineCountSource"
+          },
+          "limit": {
+            "type": "integer",
+            "format": "uint64",
+            "minimum": 0
+          },
+          "used": {
+            "type": "integer",
+            "format": "uint64",
+            "minimum": 0,
+            "description": "Usage in this constraint's scope when observable."
+          }
         },
         "description": "An applicable numeric Machine count constraint from Account entitlement or platform safety."
       },
@@ -3648,12 +5181,18 @@
             "$ref": "#/components/schemas/NetworkEntitlement",
             "description": "Present only while the Account has an active entitlement."
           },
-          "network": { "$ref": "#/components/schemas/AccountNetworkView" },
-          "machine_counts": { "$ref": "#/components/schemas/MachineCountView" },
+          "network": {
+            "$ref": "#/components/schemas/AccountNetworkView"
+          },
+          "machine_counts": {
+            "$ref": "#/components/schemas/MachineCountView"
+          },
           "machine_count_constraints": {
             "type": "array",
-            "items": { "$ref": "#/components/schemas/MachineCountConstraint" },
-            "description": "An empty array means no numeric Machine count constraint currently applies; it is not a guarantee of unlimited commercial capacity. Memory, Storage, Sandbox eligibility and available platform capacity still apply."
+            "items": {
+              "$ref": "#/components/schemas/MachineCountConstraint"
+            },
+            "description": "An active entitlement with a retained Computer limit supplies a computer constraint with retained scope and entitlement source. The used value counts stopped, reserved, and pending Computers until Delete removes their product rows. An empty array indicates no applicable numeric constraint is reported. Memory, Storage, Sandbox eligibility and available platform capacity still apply."
           },
           "storage_limit_bytes": {
             "type": "integer",
@@ -4039,32 +5578,68 @@
       "VaultSecret": {
         "type": "object",
         "additionalProperties": false,
-        "required": ["id", "name", "env_name", "allowed_hosts", "created_at_ms", "updated_at_ms"],
+        "required": [
+          "id",
+          "name",
+          "env_name",
+          "allowed_hosts",
+          "created_at_ms",
+          "updated_at_ms"
+        ],
         "properties": {
-          "id": {"type": "string"},
-          "name": {"type": "string"},
-          "env_name": {"type": "string"},
+          "id": {
+            "type": "string"
+          },
+          "name": {
+            "type": "string"
+          },
+          "env_name": {
+            "type": "string"
+          },
           "allowed_hosts": {
             "type": "array",
-            "items": {"type": "string"},
+            "items": {
+              "type": "string"
+            },
             "minItems": 1,
             "maxItems": 12,
             "description": "Exact DNS hostnames. No wildcard, IP, port or URL."
           },
-          "created_at_ms": {"type": "integer", "format": "uint64"},
-          "updated_at_ms": {"type": "integer", "format": "uint64"}
+          "created_at_ms": {
+            "type": "integer",
+            "format": "uint64"
+          },
+          "updated_at_ms": {
+            "type": "integer",
+            "format": "uint64"
+          }
         }
       },
       "VaultCreateInput": {
         "type": "object",
         "additionalProperties": false,
-        "required": ["name", "env_name", "allowed_hosts", "value"],
+        "required": [
+          "name",
+          "env_name",
+          "allowed_hosts",
+          "value"
+        ],
         "properties": {
-          "name": {"type": "string", "minLength": 1, "maxLength": 96},
-          "env_name": {"type": "string", "maxLength": 96, "pattern": "^[A-Za-z_][A-Za-z0-9_]*$"},
+          "name": {
+            "type": "string",
+            "minLength": 1,
+            "maxLength": 96
+          },
+          "env_name": {
+            "type": "string",
+            "maxLength": 96,
+            "pattern": "^[A-Za-z_][A-Za-z0-9_]*$"
+          },
           "allowed_hosts": {
             "type": "array",
-            "items": {"type": "string"},
+            "items": {
+              "type": "string"
+            },
             "minItems": 1,
             "maxItems": 12,
             "description": "Exact DNS hostnames. No wildcard, IP, port or URL."
@@ -4082,7 +5657,9 @@
       "VaultRotateInput": {
         "type": "object",
         "additionalProperties": false,
-        "required": ["value"],
+        "required": [
+          "value"
+        ],
         "properties": {
           "value": {
             "type": "string",
@@ -4093,7 +5670,9 @@
           },
           "allowed_hosts": {
             "type": "array",
-            "items": {"type": "string"},
+            "items": {
+              "type": "string"
+            },
             "minItems": 1,
             "maxItems": 12,
             "description": "Exact DNS hostnames. No wildcard, IP, port or URL."
@@ -4103,103 +5682,264 @@
       },
       "VaultDisposition": {
         "type": "string",
-        "enum": ["live", "next_start", "restart_required"],
+        "enum": [
+          "live",
+          "next_start",
+          "restart_required"
+        ],
         "description": "live takes effect for new connections. next_start applies at the next explicit Start. restart_required needs an explicit Stop and Start. Secret actions never restart a Machine."
       },
       "VaultGrant": {
         "type": "object",
         "additionalProperties": false,
-        "required": ["secret", "disposition"],
+        "required": [
+          "secret",
+          "disposition"
+        ],
         "properties": {
-          "secret": {"$ref": "#/components/schemas/VaultSecret"},
-          "disposition": {"$ref": "#/components/schemas/VaultDisposition"}
+          "secret": {
+            "$ref": "#/components/schemas/VaultSecret"
+          },
+          "disposition": {
+            "$ref": "#/components/schemas/VaultDisposition"
+          }
         }
       },
       "VaultGrantChange": {
         "type": "object",
         "additionalProperties": false,
-        "required": ["secret_id", "disposition"],
-        "properties": {"secret_id": {"type": "string"}, "disposition": {"$ref": "#/components/schemas/VaultDisposition"}}
+        "required": [
+          "secret_id",
+          "disposition"
+        ],
+        "properties": {
+          "secret_id": {
+            "type": "string"
+          },
+          "disposition": {
+            "$ref": "#/components/schemas/VaultDisposition"
+          }
+        }
       },
       "VaultMachineEffect": {
         "type": "object",
         "additionalProperties": false,
-        "required": ["machine_id", "disposition"],
-        "properties": {"machine_id": {"type": "string"}, "disposition": {"$ref": "#/components/schemas/VaultDisposition"}}
+        "required": [
+          "machine_id",
+          "disposition"
+        ],
+        "properties": {
+          "machine_id": {
+            "type": "string"
+          },
+          "disposition": {
+            "$ref": "#/components/schemas/VaultDisposition"
+          }
+        }
       },
       "VaultRotation": {
         "type": "object",
         "additionalProperties": false,
-        "required": ["secret", "machines"],
+        "required": [
+          "secret",
+          "machines"
+        ],
         "properties": {
-          "secret": {"$ref": "#/components/schemas/VaultSecret"},
-          "machines": {"type": "array", "items": {"$ref": "#/components/schemas/VaultMachineEffect"}}
+          "secret": {
+            "$ref": "#/components/schemas/VaultSecret"
+          },
+          "machines": {
+            "type": "array",
+            "items": {
+              "$ref": "#/components/schemas/VaultMachineEffect"
+            }
+          }
         }
       },
       "VaultSecretResult": {
         "type": "object",
         "additionalProperties": false,
-        "required": ["ok", "resource_id", "retry", "result"],
+        "required": [
+          "ok",
+          "resource_id",
+          "retry",
+          "result"
+        ],
         "properties": {
-          "ok": {"type": "boolean", "enum": [true]},
-          "resource_id": {"type": "string"},
-          "retry": {"type": "string", "enum": ["safe"]},
-          "result": {"$ref": "#/components/schemas/VaultSecret"}
+          "ok": {
+            "type": "boolean",
+            "enum": [
+              true
+            ]
+          },
+          "resource_id": {
+            "type": "string"
+          },
+          "retry": {
+            "type": "string",
+            "enum": [
+              "safe"
+            ]
+          },
+          "result": {
+            "$ref": "#/components/schemas/VaultSecret"
+          }
         }
       },
       "VaultCreateResult": {
         "type": "object",
         "additionalProperties": false,
-        "required": ["ok", "resource_id", "retry", "result"],
+        "required": [
+          "ok",
+          "resource_id",
+          "retry",
+          "result"
+        ],
         "properties": {
-          "ok": {"type": "boolean", "enum": [true]},
-          "resource_id": {"type": "string"},
-          "retry": {"type": "string", "enum": ["no-retry"]},
-          "result": {"$ref": "#/components/schemas/VaultSecret"}
+          "ok": {
+            "type": "boolean",
+            "enum": [
+              true
+            ]
+          },
+          "resource_id": {
+            "type": "string"
+          },
+          "retry": {
+            "type": "string",
+            "enum": [
+              "no-retry"
+            ]
+          },
+          "result": {
+            "$ref": "#/components/schemas/VaultSecret"
+          }
         }
       },
       "VaultListResult": {
         "type": "object",
         "additionalProperties": false,
-        "required": ["ok", "resource_id", "retry", "result"],
+        "required": [
+          "ok",
+          "resource_id",
+          "retry",
+          "result"
+        ],
         "properties": {
-          "ok": {"type": "boolean", "enum": [true]},
-          "resource_id": {"type": "string"},
-          "retry": {"type": "string", "enum": ["safe"]},
-          "result": {"type": "array", "items": {"$ref": "#/components/schemas/VaultSecret"}}
+          "ok": {
+            "type": "boolean",
+            "enum": [
+              true
+            ]
+          },
+          "resource_id": {
+            "type": "string"
+          },
+          "retry": {
+            "type": "string",
+            "enum": [
+              "safe"
+            ]
+          },
+          "result": {
+            "type": "array",
+            "items": {
+              "$ref": "#/components/schemas/VaultSecret"
+            }
+          }
         }
       },
       "VaultRotationResult": {
         "type": "object",
         "additionalProperties": false,
-        "required": ["ok", "resource_id", "retry", "result"],
+        "required": [
+          "ok",
+          "resource_id",
+          "retry",
+          "result"
+        ],
         "properties": {
-          "ok": {"type": "boolean", "enum": [true]},
-          "resource_id": {"type": "string"},
-          "retry": {"type": "string", "enum": ["no-retry"]},
-          "result": {"$ref": "#/components/schemas/VaultRotation"}
+          "ok": {
+            "type": "boolean",
+            "enum": [
+              true
+            ]
+          },
+          "resource_id": {
+            "type": "string"
+          },
+          "retry": {
+            "type": "string",
+            "enum": [
+              "no-retry"
+            ]
+          },
+          "result": {
+            "$ref": "#/components/schemas/VaultRotation"
+          }
         }
       },
       "VaultGrantsResult": {
         "type": "object",
         "additionalProperties": false,
-        "required": ["ok", "resource_id", "retry", "result"],
+        "required": [
+          "ok",
+          "resource_id",
+          "retry",
+          "result"
+        ],
         "properties": {
-          "ok": {"type": "boolean", "enum": [true]},
-          "resource_id": {"type": "string"},
-          "retry": {"type": "string", "enum": ["safe"]},
-          "result": {"type": "array", "items": {"$ref": "#/components/schemas/VaultGrant"}}
+          "ok": {
+            "type": "boolean",
+            "enum": [
+              true
+            ]
+          },
+          "resource_id": {
+            "type": "string"
+          },
+          "retry": {
+            "type": "string",
+            "enum": [
+              "safe"
+            ]
+          },
+          "result": {
+            "type": "array",
+            "items": {
+              "$ref": "#/components/schemas/VaultGrant"
+            }
+          }
         }
       },
       "VaultGrantChangeResult": {
         "type": "object",
         "additionalProperties": false,
-        "required": ["ok", "resource_id", "retry", "result"],
+        "required": [
+          "ok",
+          "resource_id",
+          "retry",
+          "result"
+        ],
         "properties": {
-          "ok": {"type": "boolean", "enum": [true]},
-          "resource_id": {"type": "string"},
-          "retry": {"type": "string", "enum": ["safe"]},
-          "result": {"$ref": "#/components/schemas/VaultGrantChange"}
+          "ok": {
+            "type": "boolean",
+            "enum": [
+              true
+            ]
+          },
+          "resource_id": {
+            "type": "string"
+          },
+          "retry": {
+            "type": "string",
+            "enum": [
+              "safe"
+            ]
+          },
+          "result": {
+            "$ref": "#/components/schemas/VaultGrantChange"
+          }
         }
       },
       "ShareInput": {

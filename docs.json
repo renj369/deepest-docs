@@ -1,6 +1,7 @@
 {
   "$schema": "https://mintlify.com/docs.json",
   "name": "Deepest",
+  "description": "Documentation for Deepest: persistent Linux Computers, temporary Sandboxes, SSH, Desktop, Vault, and Public API V1.",
   "theme": "mint",
   "colors": {
     "primary": "#262626",
@@ -8,6 +9,97 @@
     "dark": "#171717"
   },
   "favicon": "/favicon.svg",
+  "logo": {
+    "light": "/logo/light.svg",
+    "dark": "/logo/dark.svg",
+    "href": "https://deepest.dev"
+  },
+  "icons": {
+    "library": "lucide"
+  },
+  "navbar": {
+    "links": [
+      {
+        "label": "Support",
+        "href": "mailto:support@deepest.dev"
+      }
+    ],
+    "primary": {
+      "type": "button",
+      "label": "Console",
+      "href": "https://deepest.dev"
+    }
+  },
+  "footer": {
+    "links": [
+      {
+        "header": "Documentation",
+        "items": [
+          {
+            "label": "Overview",
+            "href": "/"
+          },
+          {
+            "label": "Quickstart",
+            "href": "/quickstart"
+          },
+          {
+            "label": "For agents",
+            "href": "/for-agents"
+          },
+          {
+            "label": "API Reference",
+            "href": "/api-reference"
+          }
+        ]
+      },
+      {
+        "header": "Platform",
+        "items": [
+          {
+            "label": "Console",
+            "href": "https://deepest.dev"
+          },
+          {
+            "label": "TypeScript SDK",
+            "href": "/api-and-sdk/typescript"
+          },
+          {
+            "label": "Troubleshooting",
+            "href": "/help/troubleshooting"
+          },
+          {
+            "label": "Support",
+            "href": "mailto:support@deepest.dev"
+          }
+        ]
+      },
+      {
+        "header": "Legal",
+        "items": [
+          {
+            "label": "Terms of Service",
+            "href": "https://deepest.dev/terms"
+          },
+          {
+            "label": "Privacy Policy",
+            "href": "https://deepest.dev/privacy"
+          },
+          {
+            "label": "Acceptable Use",
+            "href": "https://deepest.dev/acceptable-use"
+          }
+        ]
+      }
+    ]
+  },
+  "seo": {
+    "indexing": "navigable",
+    "organization": {
+      "name": "Deepest",
+      "url": "https://deepest.dev"
+    }
+  },
   "navigation": {
     "tabs": [
       {
@@ -134,7 +226,7 @@
   },
   "api": {
     "playground": {
-      "display": "simple"
+      "display": "interactive"
     }
   },
   "redirects": [
@@ -210,12 +302,317 @@
     },
     {
       "source": "/api-reference/ensure-the-official-guest-desktop-stack",
-      "destination": "/api-reference/ensure-the-desktop-is-ready",
+      "destination": "/api-reference/desktop-and-assistance/ensure-desktop-ready",
       "permanent": true
     },
     {
       "source": "/api-reference/open-the-same-authorized-novnc-desktop",
-      "destination": "/api-reference/open-the-same-authorized-desktop",
+      "destination": "/api-reference/desktop-and-assistance/open-desktop",
+      "permanent": true
+    },
+    {
+      "source": "/api-reference/create-a-short-lived-sandbox-in-the-account-resource-pool",
+      "destination": "/api-reference/sandboxes/create-a-sandbox",
+      "permanent": true
+    },
+    {
+      "source": "/api-reference/list-current-sandboxes",
+      "destination": "/api-reference/sandboxes/list-sandboxes",
+      "permanent": true
+    },
+    {
+      "source": "/api-reference/observe-one-sandbox",
+      "destination": "/api-reference/sandboxes/get-a-sandbox",
+      "permanent": true
+    },
+    {
+      "source": "/api-reference/delete-this-sandbox",
+      "destination": "/api-reference/sandboxes/delete-a-sandbox",
+      "permanent": true
+    },
+    {
+      "source": "/api-reference/start-the-same-sandbox-before-expiry",
+      "destination": "/api-reference/sandboxes/start-a-sandbox",
+      "permanent": true
+    },
+    {
+      "source": "/api-reference/stop-while-preserving-the-sandbox-until-hard-expiry",
+      "destination": "/api-reference/sandboxes/stop-a-sandbox",
+      "permanent": true
+    },
+    {
+      "source": "/api-reference/execute-in-a-running-sandbox",
+      "destination": "/api-reference/sandboxes/execute-sandbox-command",
+      "permanent": true
+    },
+    {
+      "source": "/api-reference/refresh-sandbox-idle-activity",
+      "destination": "/api-reference/sandboxes/touch-sandbox-activity",
+      "permanent": true
+    },
+    {
+      "source": "/api-reference/set-or-disable-sandbox-idle-auto-stop",
+      "destination": "/api-reference/sandboxes/set-sandbox-idle-policy",
+      "permanent": true
+    },
+    {
+      "source": "/api-reference/list-agent-api-keys-human-session-only",
+      "destination": "/api-reference/agent-keys/list-agent-api-keys",
+      "permanent": true
+    },
+    {
+      "source": "/api-reference/create-an-agent-api-key-human-session-only",
+      "destination": "/api-reference/agent-keys/create-an-agent-api-key",
+      "permanent": true
+    },
+    {
+      "source": "/api-reference/revoke-an-agent-api-key-human-session-only",
+      "destination": "/api-reference/agent-keys/revoke-an-agent-api-key",
+      "permanent": true
+    },
+    {
+      "source": "/api-reference/redeem-an-invite-for-this-account-human-session-only",
+      "destination": "/api-reference/invitations/redeem-an-invite",
+      "permanent": true
+    },
+    {
+      "source": "/api-reference/create-a-persistent-computer-using-account-resource-pools",
+      "destination": "/api-reference/computers/create-a-computer",
+      "permanent": true
+    },
+    {
+      "source": "/api-reference/list-this-accounts-computers",
+      "destination": "/api-reference/computers/list-computers",
+      "permanent": true
+    },
+    {
+      "source": "/api-reference/observe-the-original-computer",
+      "destination": "/api-reference/computers/get-a-computer",
+      "permanent": true
+    },
+    {
+      "source": "/api-reference/update-this-computers-display-name",
+      "destination": "/api-reference/computers/rename-a-computer",
+      "permanent": true
+    },
+    {
+      "source": "/api-reference/delete-this-computer-its-private-disk-attached-disk-snapshots-and-ssh-authorizations",
+      "destination": "/api-reference/computers/delete-a-computer",
+      "permanent": true
+    },
+    {
+      "source": "/api-reference/start-the-same-persistent-computer",
+      "destination": "/api-reference/computers/start-a-computer",
+      "permanent": true
+    },
+    {
+      "source": "/api-reference/stop-while-preserving-the-disk",
+      "destination": "/api-reference/computers/stop-a-computer",
+      "permanent": true
+    },
+    {
+      "source": "/api-reference/run-command-and-args-in-an-authorized-running-computer",
+      "destination": "/api-reference/computers/execute-computer-command",
+      "permanent": true
+    },
+    {
+      "source": "/api-reference/read-the-tools-and-environment-guides",
+      "destination": "/api-reference/agent-tools/list-tools-catalog",
+      "permanent": true
+    },
+    {
+      "source": "/api-reference/read-one-tool-or-environment-guide",
+      "destination": "/api-reference/agent-tools/get-tool-guide",
+      "permanent": true
+    },
+    {
+      "source": "/api-reference/install-one-controlled-tool-on-the-selected-computer",
+      "destination": "/api-reference/agent-tools/install-computer-tool",
+      "permanent": true
+    },
+    {
+      "source": "/api-reference/inspect-one-controlled-tool-on-the-selected-computer",
+      "destination": "/api-reference/agent-tools/inspect-computer-tool",
+      "permanent": true
+    },
+    {
+      "source": "/api-reference/authorize-one-public-key-for-this-computer",
+      "destination": "/api-reference/ssh/add-ssh-key",
+      "permanent": true
+    },
+    {
+      "source": "/api-reference/list-this-computers-authorized-ssh-public-keys",
+      "destination": "/api-reference/ssh/list-ssh-keys",
+      "permanent": true
+    },
+    {
+      "source": "/api-reference/revoke-one-public-key-from-this-computer",
+      "destination": "/api-reference/ssh/revoke-ssh-key",
+      "permanent": true
+    },
+    {
+      "source": "/api-reference/get-or-ensure-the-current-ssh-endpoint-for-a-running-computer",
+      "destination": "/api-reference/ssh/get-ssh-endpoint",
+      "permanent": true
+    },
+    {
+      "source": "/api-reference/open-or-reuse-one-private-httpwebsocket-preview-for-a-guest-loopback-port",
+      "destination": "/api-reference/preview-and-share/open-private-preview",
+      "permanent": true
+    },
+    {
+      "source": "/api-reference/create-a-24-hour-public-link-for-a-computer-web-port",
+      "destination": "/api-reference/preview-and-share/create-a-share",
+      "permanent": true
+    },
+    {
+      "source": "/api-reference/list-share-metadata-for-an-owned-computer",
+      "destination": "/api-reference/preview-and-share/list-shares",
+      "permanent": true
+    },
+    {
+      "source": "/api-reference/revoke-a-share-on-an-owned-computer",
+      "destination": "/api-reference/preview-and-share/revoke-a-share",
+      "permanent": true
+    },
+    {
+      "source": "/api-reference/revoke-the-current-private-preview-url-for-this-guest-port",
+      "destination": "/api-reference/preview-and-share/close-private-preview",
+      "permanent": true
+    },
+    {
+      "source": "/api-reference/ensure-the-desktop-is-ready",
+      "destination": "/api-reference/desktop-and-assistance/ensure-desktop-ready",
+      "permanent": true
+    },
+    {
+      "source": "/api-reference/open-the-same-authorized-desktop",
+      "destination": "/api-reference/desktop-and-assistance/open-desktop",
+      "permanent": true
+    },
+    {
+      "source": "/api-reference/ask-the-human-to-help-in-the-same-desktop",
+      "destination": "/api-reference/desktop-and-assistance/request-human-assistance",
+      "permanent": true
+    },
+    {
+      "source": "/api-reference/read-the-current-human-assistance-state",
+      "destination": "/api-reference/desktop-and-assistance/get-assistance-state",
+      "permanent": true
+    },
+    {
+      "source": "/api-reference/mark-authorized-human-as-active",
+      "destination": "/api-reference/desktop-and-assistance/begin-human-assistance",
+      "permanent": true
+    },
+    {
+      "source": "/api-reference/record-actual-human-input-activity",
+      "destination": "/api-reference/desktop-and-assistance/touch-human-assistance",
+      "permanent": true
+    },
+    {
+      "source": "/api-reference/human-completes-the-current-assistance",
+      "destination": "/api-reference/desktop-and-assistance/complete-human-assistance",
+      "permanent": true
+    },
+    {
+      "source": "/api-reference/observe-account-shared-resources-and-storage-advice",
+      "destination": "/api-reference/account-resources/get-account-resources",
+      "permanent": true
+    },
+    {
+      "source": "/api-reference/resize-only-the-computers-memory",
+      "destination": "/api-reference/computers/resize-computer-memory",
+      "permanent": true
+    },
+    {
+      "source": "/api-reference/create-a-disk-only-snapshot-of-this-computer",
+      "destination": "/api-reference/snapshots-and-storage/create-computer-snapshot",
+      "permanent": true
+    },
+    {
+      "source": "/api-reference/list-this-computers-owned-disk-snapshots",
+      "destination": "/api-reference/snapshots-and-storage/list-computer-snapshots",
+      "permanent": true
+    },
+    {
+      "source": "/api-reference/observe-the-original-disk-snapshot",
+      "destination": "/api-reference/snapshots-and-storage/get-computer-snapshot",
+      "permanent": true
+    },
+    {
+      "source": "/api-reference/delete-this-owned-disk-snapshot",
+      "destination": "/api-reference/snapshots-and-storage/delete-computer-snapshot",
+      "permanent": true
+    },
+    {
+      "source": "/api-reference/restore-this-snapshots-disk-into-the-same-existing-computer",
+      "destination": "/api-reference/snapshots-and-storage/restore-computer-snapshot",
+      "permanent": true
+    },
+    {
+      "source": "/api-reference/clone-a-stopped-source-into-a-new-persistent-computer",
+      "destination": "/api-reference/computers/clone-a-computer",
+      "permanent": true
+    },
+    {
+      "source": "/api-reference/reclaim-reusable-storage-on-a-stopped-computer",
+      "destination": "/api-reference/snapshots-and-storage/reclaim-computer-storage",
+      "permanent": true
+    },
+    {
+      "source": "/api-reference/create-a-vault-secret",
+      "destination": "/api-reference/vault-and-secrets/create-a-vault-secret",
+      "permanent": true
+    },
+    {
+      "source": "/api-reference/list-vault-secret-metadata",
+      "destination": "/api-reference/vault-and-secrets/list-vault-secrets",
+      "permanent": true
+    },
+    {
+      "source": "/api-reference/get-vault-secret-metadata",
+      "destination": "/api-reference/vault-and-secrets/get-a-vault-secret",
+      "permanent": true
+    },
+    {
+      "source": "/api-reference/delete-a-vault-secret",
+      "destination": "/api-reference/vault-and-secrets/delete-a-vault-secret",
+      "permanent": true
+    },
+    {
+      "source": "/api-reference/rotate-a-vault-secret",
+      "destination": "/api-reference/vault-and-secrets/rotate-a-vault-secret",
+      "permanent": true
+    },
+    {
+      "source": "/api-reference/list-machine-secret-grants",
+      "destination": "/api-reference/vault-and-secrets/list-computer-secret-grants",
+      "permanent": true
+    },
+    {
+      "source": "/api-reference/grant-a-secret-to-a-machine",
+      "destination": "/api-reference/vault-and-secrets/grant-computer-secret",
+      "permanent": true
+    },
+    {
+      "source": "/api-reference/revoke-a-machine-secret-grant",
+      "destination": "/api-reference/vault-and-secrets/revoke-computer-secret",
+      "permanent": true
+    },
+    {
+      "source": "/api-reference/list-machine-secret-grants-1",
+      "destination": "/api-reference/vault-and-secrets/list-sandbox-secret-grants",
+      "permanent": true
+    },
+    {
+      "source": "/api-reference/grant-a-secret-to-a-machine-1",
+      "destination": "/api-reference/vault-and-secrets/grant-sandbox-secret",
+      "permanent": true
+    },
+    {
+      "source": "/api-reference/revoke-a-machine-secret-grant-1",
+      "destination": "/api-reference/vault-and-secrets/revoke-sandbox-secret",
       "permanent": true
     }
   ]

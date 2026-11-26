@@ -1,45 +1,54 @@
 ---
 title: "Outbound networking, bandwidth, and traffic"
-description: "Read account network policy and observed usage, distinguish target from effective rates, and diagnose connectivity without assuming a dedicated IP."
+description: "Understand Paid Fair Use bandwidth tiers, read target vs. effective network observations, and diagnose Guest connectivity."
 keywords: ["Deepest outbound internet", "bandwidth", "traffic", "shared IPv4", "fair use", "network_entitlement", "network observation"]
 ---
 
-Computers and Sandboxes can make supported outbound connections to the public Internet for tasks such as fetching dependencies, using Git and calling third-party APIs. They share the Account's applicable network policy; creating more Machines does not multiply the Account allowance.
+Computers and Sandboxes can make outbound connections to the public Internet to fetch packages, pull Git repositories, and call external APIs. Every Machine in an Account shares the Account's single network policy—creating more Machines never multiplies bandwidth or traffic thresholds.
 
-Ordinary Machines do not have a dedicated public IPv4 address. The account uses shared egress infrastructure, and its outbound address is not a promise of a permanent, globally unique address. Use [SSH](/connect/ssh), [Private Preview](/network/private-preview) or [Share](/network/share) for their supported inbound workflows.
+Ordinary Machines do not have a dedicated public IPv4 address. Accounts share outbound egress infrastructure, so an observed outbound IP is neither permanent nor an inbound address for SSH. Use [SSH](/connect/ssh), [Private Preview](/network/private-preview), or [Share](/network/share) for supported inbound access.
 
-## Read target policy and current observation separately
+## Paid network Fair Use policy
 
-Resources can contain two different network views:
+All four formal Commercial Beta plans (**Starter, Pro, Max 16, Max 32**) use the `paid` network class:
 
-- `network_entitlement` describes the **desired account class** and its normal/Fair Use policy. It is present only with active entitlement.
-- `network` describes a recent verified observation when available, including effective policy, account rate cap, period, observation time and sometimes measured usage.
+| Policy stage | Monthly Guest public Internet traffic (RX + TX) | Account rate cap |
+| --- | --- | --- |
+| Normal | 0 – 200 GB | **100 Mbps** |
+| Stage 1 | Above 200 GB | **10 Mbps** |
+| Stage 2 | Above 400 GB | **2 Mbps** |
 
-An existing running workload may retain its prior effective network assignment after the desired class changes. A new assignment can take effect on a later Start after all Account Machines have stopped. Do not stop unrelated work merely to refresh a label.
+Fair Use thresholds are measured in decimal bytes across **Guest-initiated public Internet traffic plus replies (RX + TX)** per **UTC calendar month**, resetting automatically at the start of the next UTC month. Reaching a Fair Use threshold slows the Account cap without disconnecting active workloads or deleting Machines. Always read `network_entitlement` from `resources.get()` at runtime as the authoritative policy.
 
-A missing `network` is unknown observation, not unlimited networking or zero usage. A `partial` observation can provide a known rate without reliable usage bytes.
+<Note>
+  Platform-forwarded **SSH/SFTP, Private Preview, Share, and Desktop** traffic uses a separate metering scope from Guest Internet egress and remains subject to shared infrastructure capacity and abuse protections.
+</Note>
 
-## Inspect the response with the SDK
+## Read target policy vs. verified observation
 
-Run this read-only example in a trusted caller with the [SDK installed](/api-and-sdk/typescript):
+`resources.get()` exposes two separate fields:
+
+- **`network_entitlement`:** The desired plan policy while `entitlement.status === "active"` (for example `class: "paid"`, `normal_mbps`, `stage1_after_bytes`, `stage1_mbps`, `stage2_after_bytes`, `stage2_mbps`).
+- **`network`:** The latest verified observation when available (`utc_month`, `status` such as `known` or `partial`, `observed_at_ms`, `effective_policy`, `account_rate_cap_bps` in **bits per second**, and optional `egress_usage_bytes` in **bytes**).
+
+If your Account's desired class changes while Machines remain resident, existing running Machines can keep their prior `effective_policy` until all Account Machines have stopped and the next eligible Start runs. Do not stop unrelated work merely to refresh a network label.
+
+A missing `network` field or omitted `egress_usage_bytes` means **unknown**, never `0` bytes or unlimited speed. A rate cap is a ceiling, not a guaranteed throughput benchmark.
 
 ```js
 import { Deepest } from "@deepest/sdk";
 
-const { DEEPEST_API_URL, DEEPEST_API_KEY } = process.env;
-if (!DEEPEST_API_URL || !DEEPEST_API_KEY) {
-  throw new Error("Set the configured control URL and securely supplied key.");
-}
 const deepest = new Deepest({
-  baseUrl: DEEPEST_API_URL,
-  apiKey: DEEPEST_API_KEY,
+  baseUrl: process.env.DEEPEST_API_URL,
+  apiKey: process.env.DEEPEST_API_KEY,
 });
+
 const reply = await deepest.resources.get();
-if (!reply.ok) throw new Error(JSON.stringify({
-  code: reply.error.code, retry: reply.retry, resource_id: reply.resource_id,
-}));
+if (!reply.ok) throw new Error(`${reply.error.code} (${reply.retry})`);
+
 const { network_entitlement: target, network } = reply.result;
 console.log("Target policy:", target ?? "not present");
+
 if (!network) {
   console.log("Current network observation: unknown");
 } else {
@@ -49,54 +58,41 @@ if (!network) {
     observed_at: new Date(network.observed_at_ms).toISOString(),
     effective_policy: network.effective_policy,
     account_cap_mbps: network.account_rate_cap_bps / 1_000_000,
-    guest_internet_gb: network.egress_usage_bytes === undefined
-      ? "unknown" : network.egress_usage_bytes / 1_000_000_000,
+    guest_internet_gb:
+      network.egress_usage_bytes === undefined
+        ? "unknown"
+        : network.egress_usage_bytes / 1_000_000_000,
   });
 }
 ```
 
-The result should report known policy and preserve unknown usage. Do not substitute zero for an omitted field. Mbps means millions of bits per second; byte thresholds and decimal GB use bytes. A rate cap is a ceiling, not a guaranteed throughput benchmark.
+## Outbound restrictions & boundaries
 
-## What is counted
+- **Blocked destinations:** Host/private-network ranges, cloud metadata addresses, and direct outbound SMTP on **TCP/25** are restricted.
+- **IPv6:** Machines do not receive a tenant public IPv6 entry point.
+- **No custom network controls:** Deepest does not expose dedicated public IPv4 purchasing, arbitrary inbound TCP/UDP listeners, cross-Machine private LANs, or tenant network-policy editing APIs.
+- **Vault compatibility:** Use [Vault](/security/vault) with exact approved HTTPS hostnames; never disable TLS verification to work around a blocked or mismatched Secret destination.
 
-Account Fair Use counts Guest-initiated public Internet traffic and its return traffic, RX plus TX. All of the Account's Computer and Sandbox activity covered by that policy shares the total.
+## Diagnose connectivity from the Guest
 
-Platform-forwarded SSH/SFTP, Preview, Share and Desktop bytes are not the same Account Guest-Internet counter. They still traverse shared infrastructure and are subject to applicable infrastructure capacity and protection. Do not interpret their absence from the Account egress counter as an unlimited-transfer commitment.
-
-Policy can reduce bandwidth after usage thresholds and restore the normal rate after the period resets. Read the actual returned thresholds and period instead of copying numbers from a sample plan. Fair Use reduction does not itself delete Machines. Shared infrastructure protection or network conditions can reduce achieved throughput further.
-
-## Connection boundaries
-
-Current outbound protections restrict host/private-network and metadata destinations and direct SMTP on TCP/25. Machines do not receive a tenant public IPv6 entry point. These boundaries do not prevent ordinary supported public HTTPS development traffic.
-
-The public contract does not provide arbitrary public TCP/UDP listeners, dedicated egress purchasing, a cross-Machine private LAN, or tenant network-policy editing. Do not assume that an IP observed from an external service can be used as an inbound Computer address.
-
-Use Vault only with the specific approved HTTPS hosts. A failed request to a private address or disallowed Secret host should not be diagnosed by disabling platform protections.
-
-## Diagnose from the Guest
-
-First distinguish DNS, connection, TLS, authentication and application failure. On the Computer, replace the placeholders with a public service you are authorized to contact and a harmless path:
+Separate DNS resolution, TLS/HTTP reachability, authentication, and application failures inside the Computer:
 
 ```sh
 getent ahostsv4 <PUBLIC_HOST>
 curl --connect-timeout 10 --max-time 20 -I https://<PUBLIC_HOST>/<SAFE_PATH>
 ```
 
-The first command should resolve an address if DNS works. The second should complete a TLS connection and return an HTTP status; a service-specific 401 or 404 can still prove the network path is reachable. A failed HEAD request may be an application policy; use a documented safe GET if needed.
+The first command confirms DNS resolution; the second verifies TLS reachability (even an application-level `401` or `404` confirms the network path works). Never include credentials in a connectivity probe, and check Guest DNS before repeatedly reinstalling tools.
 
-Do not include credentials for a basic network test. Do not disable TLS verification to “fix” a Vault request. A tool installer reporting download failure may be a DNS/network issue rather than a broken SDK or missing resource.
+## Troubleshooting
 
-Then read Resources in the trusted caller. Compare target and effective policy, timestamps and usage. Other busy Machines share CPU and network capacity, so lower throughput is not proof that the selected Computer has a private dedicated limit.
+| Symptom | Check & recovery |
+| --- | --- |
+| Hostname does not resolve | Probe a known public HTTPS domain inside the Guest before reinstalling tools |
+| TLS succeeds but API returns `401` | Inspect provider credentials and Vault `allowed_hosts`, not Account bandwidth |
+| Speed below `normal_mbps` | Inspect `network.effective_policy`, `egress_usage_bytes`, and concurrent Account Machines sharing CPU/bandwidth |
+| `network` missing or `partial` | Treat omitted values as unknown rather than zero; retry observation later |
+| Preview or Share feels slow while egress looks low | Forwarded web connections use a separate metering scope; inspect app health and shared network load |
+| Create/Start returns `RUNTIME_UNAVAILABLE` | Preserve your existing Machine/intent; do not recreate Machines to seek a different egress IP |
 
-## Recovery and limitations
-
-| Symptom | Useful next step |
-|---|---|
-| Name does not resolve | Check a known authorized public host and report the DNS symptom; do not repeatedly reinstall the tool |
-| TLS succeeds but provider returns 401 | Check provider credentials and Vault grant/allowed host, not account bandwidth |
-| Current rate below target policy | Inspect effective policy and usage; avoid stopping unrelated Machines without intent |
-| Network observation absent or partial | Treat only known fields as evidence; retry the read later or report it |
-| Share or Preview slow while Account egress looks low | Their forwarded bytes use a different measurement path; check app health and shared network conditions |
-| Create/Start reports runtime capacity unavailable | Preserve the original Machine/intent; do not create new identities to seek another IP |
-
-For service exposure, follow [Private Preview](/network/private-preview), [Share](/network/share) or [local SSH forwarding](/connect/port-forwarding). For resource decisions across Machines, use [the Account pool](/concepts/account-resources).
+For exposing services, see [Private Preview](/network/private-preview), [Share](/network/share), or [SSH local port forwarding](/connect/port-forwarding). For shared Account decisions, see [Account resources](/concepts/account-resources).

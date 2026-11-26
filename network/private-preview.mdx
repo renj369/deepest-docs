@@ -69,7 +69,13 @@ curl --fail --show-error --max-time 10 "$PRIVATE_PREVIEW_URL"
 
 Expect HTTP success and your example's exact text. Check paths, assets, redirects and application behavior, not only the landing page.
 
-Preview forwards HTTP paths, queries, methods and bodies and supports WebSocket upgrades with bidirectional traffic. If your own application offers an echo WebSocket at `/ws`, the following **local Node.js 22+** probe verifies a real message round trip:
+Preview forwards HTTP paths, queries, methods, and bodies and supports WebSocket upgrades with bidirectional traffic.
+
+<Note>
+  **Node.js version note:** The self-contained verification probe below uses Node.js's built-in `WebSocket` global, which requires **Node.js 22+** locally. The `@deepest/sdk` client itself supports **Node.js 18+**.
+</Note>
+
+If your own application offers an echo WebSocket at `/ws`, this **local Node.js 22+** probe verifies a real message round trip:
 
 ```js
 const url = new URL("/ws", process.env.PRIVATE_PREVIEW_URL);

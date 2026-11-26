@@ -1,18 +1,16 @@
 ---
 title: "Understand API results and errors"
-description: "Distinguish API failures from process results, honor retry guidance, and handle limits, capacity, authorization, and uncertain effects."
-keywords: ["Deepest errors", "UNKNOWN", "query-first", "LIMIT_EXCEEDED", "EXEC_BUSY", "LIFECYCLE_BUSY", "HTTP 409", "HTTP 429"]
+description: "Distinguish API envelopes from process outcomes, interpret every stable ErrorCode and LimitDimension, and respect HTTP 429 retry backoff."
+keywords: ["Deepest errors", "UNKNOWN", "query-first", "LIMIT_EXCEEDED", "persistent_computers", "RATE_LIMITED", "EXEC_BUSY", "LIFECYCLE_BUSY", "HTTP 409", "HTTP 429"]
 ---
 
-Read a Deepest response in two steps: determine whether the operation result is known, then interpret the result of that operation. A transport timeout is not proof that nothing happened, and a successful Exec envelope is not proof that the program exited successfully.
+Read a Deepest response in two steps: first check the API envelope (`ok`, `retry`, `error.code`), then inspect the operation-specific `result`. A network timeout is not proof that nothing happened, and `ok: true` on `exec` is not proof that the guest program exited `0`.
 
-The SDK preserves valid API envelopes and never retries automatically.
+`@deepest/sdk` preserves valid envelopes untouched and **never retries automatically**.
 
 ## Success and failure envelopes
 
-An illustrative successful Exec reply is:
-
-```json
+```json Success (Exec)
 {
   "ok": true,
   "resource_id": "<COMPUTER_ID>",
@@ -27,11 +25,7 @@ An illustrative successful Exec reply is:
 }
 ```
 
-The ID is the selected object, and the output shown is illustrative. Other operations return their own typed result.
-
-An illustrative Memory refusal is:
-
-```json
+```json Failure (LIMIT_EXCEEDED)
 {
   "ok": false,
   "resource_id": "<COMPUTER_ID>",
@@ -39,111 +33,100 @@ An illustrative Memory refusal is:
   "error": {
     "code": "LIMIT_EXCEEDED",
     "message": "See the stable error code and retry disposition.",
-    "limit": { "dimension": "memory", "scope": "account" }
+    "limit": { "dimension": "persistent_computers", "scope": "account" }
   }
 }
 ```
 
-Branch on the stable code and structured fields, not prose in `error.message`. Optional fields may be absent; absence is not zero or success.
+Always branch on `error.code`, `retry`, and structured fields like `error.limit` or `error.retry_after_seconds`—never parse prose inside `error.message`. Omitted optional fields mean absent/unknown, never `0` or success.
 
 ## Three retry dispositions
 
 | Value | Meaning | Safe caller behavior |
-|---|---|---|
-| `safe` | An explicit later retry is permitted for this result | Correct transient conditions, respect any delay, then retry only the needed request |
-| `query-first` | The effect needs observation before another mutation | Query the original object and any task-specific effect; retain the original intent |
-| `no-retry` | Do not replay this completed action or unchanged failed request mechanically | For a failure, correct its cause; for a completed effect, continue from the result |
+| --- | --- | --- |
+| `safe` | Explicit later retry is permitted (typically rejected before dispatch) | Wait for any `retry_after_seconds` and fix transient conditions, then retry only the needed call |
+| `query-first` | Physical effect is uncertain | Query the original object and concrete task effect before another mutation; keep original intent |
+| `no-retry` | Do not mechanically replay this completed action or unchanged invalid request | On failure, resolve the underlying cause; on success (`exec`, `restore`), proceed from the result |
 
-These are not instructions to build an unlimited retry loop. A success marked `no-retry`, such as Exec or Restore, can already have changed data.
+## `UNKNOWN` is an outcome boundary
 
-## UNKNOWN is an outcome boundary
+The control API returns `UNKNOWN` with HTTP `502` and `retry: "query-first"`. The SDK also emits `UNKNOWN` on transport loss or malformed responses (where no HTTP status may exist).
 
-The control API uses `UNKNOWN` with HTTP 502 and `retry: "query-first"`. The SDK also produces the same envelope when no valid API result was received, including transport loss or malformed responses; there may be no usable HTTP status in that case.
+Preserve the original `resource_id`, target ID, and `idempotency_key` (where supported). Note that `resource_id: "request"` is a fallback identifier when creation lacked a known Machine ID—never a Computer ID. Observing `state === "running"` resolves lifecycle state, not whether an arbitrary command sent an external request; check task-specific effects separately. See [Reliability and recovery](/api-and-sdk/reliability).
 
-Preserve the original object ID, operation and creation key when applicable. A Machine read can resolve lifecycle state, but it cannot tell you whether an arbitrary command sent an external request. Inspect that task's effect separately.
+## Limits (`LIMIT_EXCEEDED` and quota errors)
 
-A `resource_id` of `request` is a fallback identifier, not a Computer ID. For uncertain Create/Clone/Snapshot, use the original saved input and idempotency key to recover that intent after observation; do not allocate a new intent just because a list is empty.
+`LIMIT_EXCEEDED` returns HTTP `409` (`retry: "no-retry"`). Inspect `error.limit.dimension` and `error.limit.scope`:
 
-See [operation-specific recovery](/api-and-sdk/reliability).
+| Dimension | Scope | What it measures & how to recover |
+| --- | --- | --- |
+| `memory` | `account` | Configured running Memory pool; stop unneeded running Machines, pick smaller Memory (256 MiB steps), or upgrade |
+| `persistent_computers` | `account` | Retained persistent Computers on the Account (**50 / 500 / 1,000 / 1,000** across Starter / Pro / Max). Stopped, reserved, and pending Computers still count—explicitly **Delete** unneeded Computers to free a slot (Sandboxes are separate) |
+| `reserved_intents` | `account` | Undispatched Computer, Sandbox, or Snapshot creation intents; resolve existing pending/reserved work first |
+| `share_records` | `account` | Retained Share records (including recently expired/revoked entries until cleanup) |
+| `secret_grants` | `machine` | Saved Vault Secret grants on that specific Computer or Sandbox (up to 16) |
 
-## Limits are not all the same error
+- **`STORAGE_LIMIT_EXCEEDED` (409):** Product Storage `used >= limit`. Blocks Create, Clone, and Snapshot, while still permitting existing Computer Start for cleanup (subject to eligibility and Memory). See [Storage Reclaim](/computers/storage-reclaim).
+- **`SANDBOX_NOT_ENABLED` (403):** Account entitlement does not include Sandboxes (for example on Starter). Reducing Memory size does not bypass this.
+- An empty `machine_count_constraints` list in `resources.get()` means no numeric limit is currently reported—not unlimited commercial or physical capacity.
 
-`LIMIT_EXCEEDED` remains HTTP 409. Its structured `error.limit` can identify:
+## HTTP 429 rate & contention errors
 
-| Dimension | Scope | What to reconsider |
-|---|---|---|
-| `memory` | Account | Current configured running Memory and new demand |
-| `reserved_intents` | Account | Outstanding undispatched asset creation intents; resolve existing work instead of adding more |
-| `share_records` | Account | Retained Share records, including expired/revoked records until removal |
-| `secret_grants` | Machine | Saved Secret grants on the specific Machine |
+All three HTTP `429` responses share `retry: "safe"`, an HTTP `Retry-After` header, and an equal JSON `error.retry_after_seconds` integer. **No action was dispatched:**
 
-Do not promise that deleting/revoking one item instantly frees a particular counter. Observe the current state and follow the relevant lifecycle.
+| Error code | Scope & cause | Safe caller action |
+| --- | --- | --- |
+| `EXEC_BUSY` | Shared Account command concurrency (Computer/Sandbox Exec, Tools install/inspect, Desktop setup) | Wait at least `retry_after_seconds`; retry only the refused command if still needed. Additional Machines do not multiply slots |
+| `LIFECYCLE_BUSY` | Shared Account lifecycle contention on Create, Delete, Start, Stop, Resize, Clone, Snapshot Create/Delete/Restore, Storage Reclaim, or Sandbox Create/Delete/Start/Stop | Wait at least `retry_after_seconds`; retry only the refused step with the exact same inputs and original `idempotency_key` where supported |
+| `RATE_LIMITED` | Bounded rate protection on public/Human actions such as `invites.redeem` (applied before code lookup or claim) | Wait at least `retry_after_seconds` before the next explicit human attempt |
 
-`STORAGE_LIMIT_EXCEEDED` is separate from Memory pressure. An over-limit account can still start an original Computer for cleanup, subject to active eligibility and capacity. See [storage reclaim](/computers/storage-reclaim).
+<Tip>
+  HTTP `429` responses reflect pre-dispatch contention or rate protection—they are **not** a published requests-per-minute quota, and they never justify building an unbounded automatic retry loop.
+</Tip>
 
-`SANDBOX_NOT_ENABLED` means the account lacks that capability; selecting a smaller Memory size does not fix it. An empty `machine_count_constraints` list does not mean unlimited commercial or platform capacity.
+## Complete stable error families
 
-## Command contention
+Always inspect `retry` on every response. The actions below guide investigation rather than replacing `retry` semantics:
 
-`EXEC_BUSY` uses HTTP 429, `retry: "safe"`, HTTP `Retry-After` and the equal JSON field `error.retry_after_seconds`. The command was not dispatched. Computer/Sandbox Exec, Tools and Desktop setup share command capacity.
+| Code | HTTP | Typical action |
+| --- | ---: | --- |
+| `UNAUTHORIZED` | 401 | Check Bearer token, credential kind (Agent Key vs Human-only), or session validity |
+| `AUTH_UNAVAILABLE` | 503 | Human session verification failed before dispatch; retry safely after recovery |
+| `NOT_FOUND` | 404 | Verify exact resource ID and Account; never probe across accounts |
+| `INVALID_REQUEST` | 400 | Fix input fields, 256 MiB Memory units, or identifier format per API Reference |
+| `LIMIT_EXCEEDED` | 409 | Inspect `error.limit.dimension` (`memory`, `persistent_computers`, `reserved_intents`, `share_records`, `secret_grants`) |
+| `ENTITLEMENT_REQUIRED` | 403 | Read `resources.get()` and restore active entitlement |
+| `ENTITLEMENT_PENDING` | 409 | Previous expiry/cleanup is still settling before redemption; re-read Resources |
+| `INVITE_UNAVAILABLE` | 404 | Request a valid code from the issuer; invalid, revoked, exhausted, and used codes share this response |
+| `SANDBOX_NOT_ENABLED` | 403 | Account lacks Sandbox entitlement (Starter excludes Sandboxes); use an eligible plan or Computer |
+| `IDEMPOTENCY_CONFLICT` | 409 | Reused `idempotency_key` with mismatched payload or source; recover original intent |
+| `NOT_RUNNING` | 409 | Observe the Machine and explicitly Start if appropriate |
+| `EXEC_BUSY` | 429 | Pre-dispatch command contention; wait `retry_after_seconds` and retry explicitly |
+| `LIFECYCLE_BUSY` | 429 | Pre-dispatch lifecycle contention; wait `retry_after_seconds` and retry explicitly with original key |
+| `RATE_LIMITED` | 429 | Pre-lookup rate limit (e.g., invite redemption); wait `retry_after_seconds` |
+| `EXEC_FAILED` | 502 | Command dispatch/execution infrastructure failed (distinct from nonzero guest exit code) |
+| `UNKNOWN` | 502 | Uncertain physical outcome (`query-first`); inspect original object and concrete effect before mutating |
+| `RUNTIME_UNAVAILABLE` | 502 | Host/runtime capacity unavailable (`safe`); preserve original asset and retry deliberately later |
+| `INTERNAL` | 500 | Preserve request context and follow returned `retry` guidance |
+| `TOOL_NOT_SUPPORTED` | 422 | Check `/v1/tools` catalog and `quickInstall` support |
+| `TOOL_FAILED` | 502 | Inspect `error.details` (`ToolOutcome`) and `computer(id).tools.inspect()` before retrying install |
+| `PREVIEW_UNAVAILABLE` | 502 | Verify Guest web server is listening on `127.0.0.1:<port>` |
+| `DESKTOP_UNAVAILABLE` | 502 | Re-observe original Computer and Desktop readiness |
+| `DESKTOP_UNSUPPORTED` | 422 | Check supported Debian/Ubuntu Developer Image prerequisites |
+| `STORAGE_LIMIT_EXCEEDED` | 409 | Clean disposable files/snapshots and run Storage Reclaim |
+| `STOPPED_REQUIRED` | 409 | Save work and explicitly Stop the target Computer first |
+| `RESIZE_UNSUPPORTED` | 422 | Check supported Memory increments/transitions; use stopped Resize where required |
+| `RESOURCE_CONFLICT` | 409 | Observed dependency or active-entitlement conflict (distinct from `UNKNOWN`); inspect dependencies |
+| `STORAGE_RECLAIM_UNSUPPORTED` | 422 | Preserve disk; layout does not support reclaim |
+| `STORAGE_RECLAIM_INSUFFICIENT_SPACE` | 409 | Free workspace or add capacity; repeating unchanged will not succeed |
+| `STORAGE_RECLAIM_FAILED` | 502 | Disk preserved; inspect original Computer and Storage before contacting Support |
+| `VAULT_UNAVAILABLE` | 503 | Secret custody unavailable; do not paste raw secrets into the Guest as a workaround |
 
-Wait at least the supplied interval, let current operations finish, and retry explicitly only if the original request is still needed. Opening more Machines does not multiply the shared slots. This response does not define a general per-minute API quota.
+Runtime URLs return HTTP statuses directly rather than control-API envelopes—for example, Share returns `410` for expired/revoked links, `409` for a stopped Computer, and `503` when the Guest service is unreachable. Diagnose runtime URLs with [Share](/network/share).
 
-## Lifecycle contention
+## Inspect process results and record evidence
 
-`LIFECYCLE_BUSY` uses HTTP 429 and `retry: "safe"`. HTTP `Retry-After` equals JSON `error.retry_after_seconds`. The lifecycle action was refused before dispatch, so this response is a known refusal rather than an uncertain effect.
-
-It can occur for Computer Create/Delete/Start/Stop/Resize/Clone, Snapshot Create/Delete/Restore, Storage Reclaim, and Sandbox Create/Delete/Start/Stop. Wait at least the returned interval, then explicitly retry only that action if the original intent is still needed. For Create, Clone or Snapshot Create, retain the same saved request and idempotency key.
-
-Do not replay completed steps in a larger workflow or turn this response into an automatic retry loop. The returned delay is the caller's guidance; it is not a published request-rate allowance or Machine-count entitlement.
-
-## Stable error families
-
-Read the returned retry disposition in every case; the table describes the next investigation, not a replacement retry policy.
-
-| Code | Control API HTTP status | Action |
-|---|---:|---|
-| `UNAUTHORIZED` | 401 | Check the intended credential, session validity and Human-only requirements |
-| `AUTH_UNAVAILABLE` | 503 | Human session could not be checked; retry later according to the response |
-| `NOT_FOUND` | 404 | Check the original ID and Account; do not infer another tenant's assets |
-| `INVALID_REQUEST` | 400 | Correct fields, ranges or identifiers using Reference |
-| `LIMIT_EXCEEDED` | 409 | Inspect dimension/scope and current Resources or object records |
-| `ENTITLEMENT_REQUIRED` | 403 | Read Resources and restore eligibility |
-| `ENTITLEMENT_PENDING` | 409 | Previous expiry/cleanup must settle before redemption |
-| `INVITE_UNAVAILABLE` | 404 | Ask the issuer; invalid/revoked/exhausted/used are deliberately indistinguishable |
-| `SANDBOX_NOT_ENABLED` | 403 | Use an eligible account or a Computer |
-| `IDEMPOTENCY_CONFLICT` | 409 | Recover the original saved request; do not reuse its key for different input |
-| `NOT_RUNNING` | 409 | Observe and explicitly Start the intended Machine if appropriate |
-| `EXEC_BUSY` | 429 | Wait at least the indicated delay; the command was not dispatched |
-| `LIFECYCLE_BUSY` | 429 | The lifecycle action was not dispatched; wait the returned delay and explicitly retry the same still-needed intent, preserving its key where supported |
-| `EXEC_FAILED` | 502 | Inspect the execution failure; do not confuse it with a normal nonzero exit result |
-| `UNKNOWN` | 502 | Query original state and effects before another mutation |
-| `RUNTIME_UNAVAILABLE` | 502 | Preserve the original asset/intent; investigate availability or capacity |
-| `INTERNAL` | 500 | Preserve request context and follow returned retry guidance |
-| `TOOL_NOT_SUPPORTED` | 422 | Check the current catalog and Quick Install eligibility |
-| `TOOL_FAILED` | 502 | Inspect `error.details`, then inspect the tool before retrying installation |
-| `PREVIEW_UNAVAILABLE` | 502 | Confirm the intended Guest service is reachable on its loopback port |
-| `DESKTOP_UNAVAILABLE` | 502 | Re-observe the original Computer and Desktop readiness |
-| `DESKTOP_UNSUPPORTED` | 422 | Check the supported image/desktop prerequisites |
-| `STORAGE_LIMIT_EXCEEDED` | 409 | Clean up authorized data/snapshots and observe account usage |
-| `STOPPED_REQUIRED` | 409 | Obtain intent to interrupt work, then Stop the exact Computer normally |
-| `RESIZE_UNSUPPORTED` | 422 | Inspect supported Memory changes; do not invent a resize mode |
-| `RESOURCE_CONFLICT` | 409 | Resolve the observed dependency; it is distinct from an unknown effect |
-| `STORAGE_RECLAIM_UNSUPPORTED` | 422 | Preserve the disk and use the supported cleanup/support path |
-| `STORAGE_RECLAIM_INSUFFICIENT_SPACE` | 409 | Reclaim needs working capacity; do not delete unrelated assets blindly |
-| `STORAGE_RECLAIM_FAILED` | 502 | Inspect original Computer and storage observations before deciding next action |
-| `VAULT_UNAVAILABLE` | 503 | Secret custody cannot currently be used; do not paste plaintext into the Guest as a workaround |
-
-These statuses describe the control API. Runtime URLs can return their own status pages; for example, a retained expired/revoked Share uses 410, a stopped Machine 409, and an unreachable shared service 503. Diagnose that entry with [Share](/network/share), not by forcing a control-API envelope onto HTML.
-
-## Process results need their own verification
-
-For Exec, inspect `exit_code`, `timed_out`, `output_truncated` and task-specific output. A nonzero exit may still have written files. A known timeout may occur after partial progress. Do not rerun a complete build/deploy/payment sequence because the last message was missing.
-
-For Resize, inspect `disposition`. For Vault, inspect each affected Machine's disposition. For Tools, inspection can return `absent` successfully; installation success does not mean third-party login succeeded.
-
-## What to record for support or an Agent handoff
-
-Keep the operation, timestamp, original object ID, idempotency key where applicable, stable code, retry disposition and a minimal non-secret effect description. Preserve raw failure evidence privately if appropriate.
-
-Exclude Agent Keys, Human tokens, invitation codes, runtime capability URLs, Secret values and sensitive command output. The next action should be a specific read or correction, not “restart everything”.
+- **Exec:** Inspect `exit_code`, `timed_out`, and `output_truncated`. A nonzero exit or timeout can still have written partial files or triggered external calls.
+- **Resize & Vault:** Check `disposition` (`live`, `next_start`, `restart_required`).
+- **Tools:** Inspect `status` and `error.details`; installation never guarantees third-party authentication.
+- **Support reports:** Record timestamp, operation, original Machine ID, `idempotency_key` (if any), `error.code`, `retry`, and minimal non-secret observations. Always redact Agent Keys, Human tokens, invite codes, runtime URLs, and Secret values.

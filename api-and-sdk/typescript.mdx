@@ -1,36 +1,41 @@
 ---
 title: "Use the TypeScript and JavaScript SDK"
 sidebarTitle: "TypeScript SDK"
-description: "Install the public Deepest SDK from npm, configure an ESM client, read typed results, and preserve the API's error and retry semantics."
+description: "Install @deepest/sdk from npm, configure an ESM client, narrow typed envelopes, and preserve server retry and recovery semantics."
 keywords: ["Deepest TypeScript SDK", "JavaScript", "ESM", "Node.js", "@deepest/sdk", "npm"]
 ---
 
-The SDK provides generated types and a direct client for all 61 tenant operations. Authorization, resource admission and lifecycle behavior remain server decisions. The client has no runtime dependencies and performs no automatic retries, lifecycle orchestration or tool installation policy.
+`@deepest/sdk` provides generated TypeScript types and a zero-dependency client covering the entire Public API V1 contract. Authorization, resource admission, and lifecycle behavior remain server decisions: the SDK never retries automatically, manages lifecycle orchestration, or masks errors.
 
-Use it from a trusted program that can securely hold the chosen credential. For an end-to-end task, see [the Agent/API quickstart](/for-agents).
+Use it from a trusted environment that can securely hold an Agent API Key. For an end-to-end Agent example, see [For Agents](/for-agents).
 
 ## Install from npm
 
-The current public version is [`@deepest/sdk@0.1.0`](https://www.npmjs.com/package/@deepest/sdk/v/0.1.0), licensed under MIT. Install it in your client project:
+[`@deepest/sdk`](https://www.npmjs.com/package/@deepest/sdk/v/0.1.0) (`0.1.0`, MIT) is **ESM-only** and supports **Node.js 18 or later** using standard `fetch`:
 
-```sh
+<CodeGroup>
+```sh Latest
 npm install @deepest/sdk
 ```
 
-Use `npm install @deepest/sdk@0.1.0` to pin this release.
+```sh Pinned release
+npm install @deepest/sdk@0.1.0
+```
+</CodeGroup>
 
-The package declares Node.js >=18 and uses standard `fetch`. It is ESM-only: use a `.mjs` file, or an ESM TypeScript project / `"type": "module"` configuration.
+Use `.mjs` files or `"type": "module"` in `package.json`.
 
 ## Create a client and read resources
 
-Save as `resources.mjs`. Supply `DEEPEST_API_URL` and `DEEPEST_API_KEY` through the trusted caller environment:
+Set `DEEPEST_API_URL` (`https://deepest.dev` or your configured control origin, **without** appending `/v1`) and `DEEPEST_API_KEY` in the caller's environment:
 
 ```js
+// Save as resources.mjs
 import { Deepest } from "@deepest/sdk";
 
 const { DEEPEST_API_URL, DEEPEST_API_KEY } = process.env;
 if (!DEEPEST_API_URL || !DEEPEST_API_KEY) {
-  throw new TypeError("Set the configured control API URL and secure Agent Key.");
+  throw new TypeError("Set DEEPEST_API_URL and DEEPEST_API_KEY.");
 }
 
 const deepest = new Deepest({
@@ -45,6 +50,7 @@ if (reply.ok) {
     entitlement: reply.result.entitlement.status,
     available_memory_mib: reply.result.ram_limit_mib - reply.result.ram_used_mib,
     storage_status: reply.result.storage_status,
+    count_constraints: reply.result.machine_count_constraints,
   });
 } else {
   console.error({
@@ -58,85 +64,68 @@ if (reply.ok) {
 }
 ```
 
-Run `node resources.mjs`. Expect an Account ID, entitlement and actual resource information, or a structured failure. This example changes no Machine.
-
-Use the control base URL without appending `/v1`. Do not use a runtime URL or infer a hostname from this documentation.
+<Tip>
+  Pass the control origin without `/v1` (the SDK includes operation paths automatically). Never pass a Preview, Share, or Viewer runtime URL as `baseUrl`.
+</Tip>
 
 ## Select a specific Machine
 
-The collection methods create/list/get. Instance methods operate on the saved ID:
+Collection namespaces (`computers`, `sandboxes`, `tools`, `vault`, `agentKeys`, `resources`, `invites`) list or create resources; `computer(id)` and `sandbox(id)` operate on a specific stable ID:
 
 ```js
-// Continue with the deepest client defined above.
 const list = await deepest.computers.list();
 if (!list.ok) throw new Error(list.error.code);
 for (const item of list.result) {
   console.log(item.id, item.display_name, item.state, item.ram_mib);
 }
 
-const computerId = process.env.DEEPEST_COMPUTER_ID;
-if (!computerId) throw new Error("Select the exact authorized Computer ID.");
-const computer = deepest.computer(computerId);
+const computer = deepest.computer(process.env.DEEPEST_COMPUTER_ID);
 const current = await computer.get();
+if (!current.ok) throw new Error(`${current.error.code} (${current.retry})`);
 ```
 
-The last assignment does not assert success; inspect `current.ok` and the result before acting. A display name is not a replacement for the ID.
-
-Use `deepest.sandboxes` and `deepest.sandbox(id)` for Sandbox operations. Do not call Computer-specific Desktop, SSH, Snapshot or Resize methods on a Sandbox.
+Always identify Machines by `id`, not `display_name`. Use `deepest.sandboxes` and `deepest.sandbox(id)` for Sandboxes—Computer-only namespaces (`ssh`, `desktop`, `assistance`, `snapshots`, `preview`, `shares`, `tools`, `resize`, `clone`, `storage`) do not exist on Sandboxes.
 
 ## TypeScript result handling
 
-The generated union narrows with `ok`. A helper may simplify a short example while retaining the complete failure:
+All SDK methods return a discriminated union `{ ok: true; ... } | Failure`. A small helper can narrow results while keeping the structured failure envelope intact:
 
 ```ts
 import type { Failure } from "@deepest/sdk";
 
-function requireResult<T>(
-  reply: { ok: true; result: T } | Failure,
-): T {
+export function requireResult<T>(reply: { ok: true; result: T } | Failure): T {
   if (!reply.ok) {
-    throw new Error(JSON.stringify({
-      code: reply.error.code,
-      resource_id: reply.resource_id,
-      retry: reply.retry,
-      limit: reply.error.limit,
-      retry_after_seconds: reply.error.retry_after_seconds,
-    }));
+    throw new Error(
+      JSON.stringify({
+        code: reply.error.code,
+        resource_id: reply.resource_id,
+        retry: reply.retry,
+        limit: reply.error.limit,
+        retry_after_seconds: reply.error.retry_after_seconds,
+      }),
+    );
   }
   return reply.result;
 }
 ```
 
-A helper that throws is not a retry policy. In a persistent application, retain the operation's target and intended effect so the caller can decide how to recover.
+Valid API errors return as `Failure` envelopes rather than rejected promises, while invalid constructor options or path identifiers (`""`, `"."`, `".."`) throw a client-side `TypeError` before any network call.
 
-Valid API failures are returned as envelopes, not necessarily rejected promises. Constructor misuse and invalid resource identifiers can throw a client `TypeError`. Distinguish those local validation failures from uncertain server effects.
+## Authentication modes
 
-## Human-session configuration
+Pass **exactly one** of `apiKey` or `getSessionToken`:
 
-For an already signed-in Console application, use:
+- **`apiKey`:** Standard mode for Agents, CLI scripts, and trusted backend services using an Account-wide Agent API Key.
+- **`getSessionToken`:** Async callback (`() => Promise<string | null>`) used by authenticated Web Console sessions to obtain a fresh Human-session token per request (required for `agentKeys.*`, `invites.redeem`, and `assistance.begin/touch/complete`). The SDK never caches Human tokens across calls—never prompt users to paste browser session tokens into scripts or Agents.
 
-```js
-import { Deepest } from "@deepest/sdk";
+## Transport and recovery guarantees
 
-// Supplied by the application's configured sign-in integration:
-const human = new Deepest({
-  baseUrl: controlApiUrl,
-  getSessionToken: async () => (await clerk.session?.getToken()) ?? null,
-});
-```
+- **Identifier & URL safety:** Resource IDs are encoded as path components; empty, `.`, and `..` identifiers are rejected before dispatch.
+- **No redirects or browser cookies:** Requests use `redirect: "error"` and `credentials: "omit"`. If you supply a custom `fetch`, preserve those guarantees and avoid logging `Authorization` headers or Secret payloads.
+- **No automatic retries:** Transport failures, non-JSON responses, or HTTP/envelope mismatches return `{ ok: false, resource_id, retry: "query-first", error: { code: "UNKNOWN", ... } }`. When `resource_id` falls back to `"request"`, it means no Machine ID was known—never treat `"request"` as a created Machine ID.
 
-Choose exactly one auth mode. The SDK asks the token provider on each call and does not persist Human tokens. Agent Key management, invitation redemption and assistance begin/touch/complete require this Human identity.
+<Warning>
+  On `UNKNOWN` (`retry: "query-first"`), always observe the original resource or task effect before retrying. For uncertain `computers.create`, `sandboxes.create`, `clone`, or `snapshots.create`, preserve the exact original `idempotency_key` and request parameters.
+</Warning>
 
-## Transport and recovery behavior
-
-The SDK encodes resource IDs as path components and rejects empty, `.` and `..` identifiers before dispatch. It omits browser credentials and refuses redirects. A custom `fetch` can be supplied for a trusted transport, but must preserve those semantics and avoid logging authorization headers or secret bodies.
-
-A fetch failure, invalid JSON/envelope or mismatch between HTTP status and envelope success returns `UNKNOWN / query-first`. The `resource_id` is the original known target when available; for creation without a known ID it can be `request`. That value is not a newly allocated Machine ID.
-
-The SDK does not automatically retry, create replacement assets, resize, stop, delete or open runtime URLs. Your program must handle the returned result. For an uncertain Create/Clone/Snapshot, preserve the original idempotency key and identical input. For uncertain Exec, inspect the actual effect.
-
-## Versions and next steps
-
-SDK package SemVer is separate from the Public API V1 name. Compatible fixes, compatible additions and incompatible SDK changes use their respective package version changes. Use the generated [API Reference](/api-reference) for exact operation names and schemas.
-
-Continue with [resource decisions](/concepts/account-resources), [commands](/connect/commands), [error handling](/api-and-sdk/errors), [retry/idempotency](/api-and-sdk/reliability) or [the complete Agent task](/for-agents).
+Continue with [Account resources](/concepts/account-resources), [Commands](/connect/commands), [Errors](/api-and-sdk/errors), [Reliability and recovery](/api-and-sdk/reliability), or the [API Reference](/api-reference).

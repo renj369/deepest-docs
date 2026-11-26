@@ -1,162 +1,178 @@
 ---
 title: "Use Deepest from an Agent or program"
 sidebarTitle: "For agents"
-description: "Read account resources, select an existing or new Computer, execute a verifiable task, and handle uncertain results without replaying effects."
+description: "Check Account resources, reuse or create a Computer, execute verified commands, and recover cleanly without duplicating side effects."
 keywords: ["Deepest Agent", "Agent API", "SDK quickstart", "resource pool", "idempotency", "MCP", "CLI"]
 ---
 
-An Agent can operate Deepest through the public API or TypeScript SDK using an account owner's Agent API Key. The key is a strong account-wide credential. It belongs in the trusted caller's secret store, not in a prompt, repository, Guest environment, runtime URL or untrusted tool output.
+An Agent or automation script operates Deepest through Public API V1 or the `@deepest/sdk` TypeScript SDK using an **Agent API Key**. It acts on the exact same Account, Computers, Sandboxes, and resource pool as the Web Console.
 
-This is the programmatic alternative to the [human SSH quickstart](/quickstart). It uses the same Account and Machine objects.
+<Warning>
+  **Protect your Agent API Key:** An Agent API Key is a strong **account-wide** credential. Keep it in the trusted caller's secret store—never embed it in prompts, source repositories, Guest files, runtime links, or untrusted tool output.
+</Warning>
 
 ## Prepare the caller
 
-The human owner signs in to the configured Console, activates account entitlement if needed, and creates a key through [Agent Keys](/account/agent-keys). The owner supplies the configured control API base URL separately.
+<Steps>
+  <Step title="Create an Agent API Key in the Console">
+    The human account owner signs in to the Console, redeems an active Beta Invite if needed ([Access and retention](/account/access-and-retention)), and creates a key under [Agent Keys](/account/agent-keys).
+  </Step>
+  <Step title="Install the TypeScript SDK">
+    Install `@deepest/sdk` (`0.1.0`, MIT) in an ESM project running **Node.js 18 or later**:
 
-The current public SDK is `@deepest/sdk@0.1.0` (MIT). Install it in your client project:
+    ```sh
+    npm install @deepest/sdk
+    ```
+  </Step>
+  <Step title="Set trusted caller environment variables">
+    Pass `DEEPEST_API_URL` (your control API origin, e.g. `https://deepest.dev`, without `/v1`) and `DEEPEST_API_KEY` from the caller's environment. Never use a Preview, Share, or Viewer runtime URL as `baseUrl`.
+  </Step>
+</Steps>
 
-```sh
-npm install @deepest/sdk
-```
+## Reuse an existing workspace before creating another
 
-Use Node.js 18 or later with ESM. The example below is a `.mjs` file. Set `DEEPEST_API_URL` to the control API URL and provide `DEEPEST_API_KEY` through the caller's secure environment. Do not use a Preview, Share or Viewer origin as the API base.
+Before creating a new Machine, inspect Account resources and existing Computers:
 
-## Choose the original workspace before creating another
+1. **Read `resources.get()`** to verify `entitlement.status === "active"`, sufficient Memory (`ram_limit_mib - ram_used_mib`), `storage_status`, and `machine_count_constraints` (`persistent_computers`).
+2. **List Computers (`computers.list()`)** and match by stable Computer ID (`id`)—display names are human labels, not unique identifiers, and renaming a Computer does not change its ID.
+3. **Reuse** the existing Computer when it already holds the target repository, environment, or authorized session.
+4. **Create a new Computer** only when the task needs a separate persistent workspace. Use a [Sandbox](/sandboxes/overview) for an eligible temporary headless task (Pro or Max plans; disabled on Starter) that can finish and export results within 24 hours.
 
-Read Resources and list Computers. Look for a workspace whose purpose matches the task. A display name is a label, not a unique identifier; retain the stable Computer ID.
+Deepest does not automatically select a Machine, migrate projects, or prioritize one Computer over others.
 
-Prefer the existing workspace when it contains the required repository, installed environment or authorized session. Create another Computer for a genuinely separate persistent workspace. Use a [Sandbox](/sandboxes/overview) for an eligible temporary headless task that can finish and export its results before expiry.
+## Run a verified task
 
-This is a decision based on the user's work. Deepest does not automatically pick a Machine, migrate a project or prioritize one running Computer over others.
+Choose whether your Agent is connecting to an existing Computer or creating a new one with a saved `idempotency_key`:
 
-## A complete, bounded example
+<Tabs>
+  <Tab title="Create a Computer">
+    Save one unique `DEEPEST_CREATE_KEY` alongside your intended `ram_mib` before calling `computers.create()`. Reusing that identical key and Memory request lets you recover cleanly if the network drops; generating a random key per retry creates duplicate Computers.
 
-The following program has two explicit modes:
+    ```js
+    // Save as create-and-run.mjs (Node.js 18+ ESM)
+    import { Deepest } from "@deepest/sdk";
 
-- Set `DEEPEST_COMPUTER_ID` to operate that existing Computer. It starts that Computer if it is stopped.
-- Otherwise provide a **saved** `DEEPEST_CREATE_KEY` for one new creation intent. The example chooses 512 MiB, suitable for this small command, and keeps the key and Memory together.
+    const deepest = new Deepest({
+      baseUrl: process.env.DEEPEST_API_URL,
+      apiKey: process.env.DEEPEST_API_KEY,
+    });
 
-Do not set both. Obtain authorization for the chosen mode and target before running it. Save the creation intent before the request; a fresh random key on every retry would represent a new Computer.
+    const pool = await deepest.resources.get();
+    if (!pool.ok) throw new Error(pool.error.code);
+    if (pool.result.entitlement.status !== "active") {
+      throw new Error("Account entitlement is not active.");
+    }
 
-Save as `deepest-task.mjs`:
+    // Check Memory, Storage, and persistent Computer count limits (advisory preflight)
+    const ram_mib = 512;
+    const freeRam = pool.result.ram_limit_mib - pool.result.ram_used_mib;
+    const countLimit = pool.result.machine_count_constraints.find(
+      (c) => c.kind === "computer" && c.scope === "retained"
+    );
+    if (freeRam < ram_mib || pool.result.storage_status === "over_limit" ||
+        (countLimit && countLimit.used !== undefined && countLimit.used >= countLimit.limit)) {
+      throw new Error("Insufficient Account pool capacity or Computer slots.");
+    }
+
+    const created = await deepest.computers.create({
+      idempotency_key: process.env.DEEPEST_CREATE_KEY,
+      ram_mib,
+    });
+    if (!created.ok) throw new Error(`${created.error.code} (${created.retry})`);
+    if (created.result.state !== "running") {
+      throw new Error(`Query Computer ${created.result.id} before executing.`);
+    }
+
+    const exec = await deepest.computer(created.result.id).exec({
+      command: "python3",
+      args: ["-c", "import json; print(json.dumps({'sum': sum([2, 3, 5, 7])}))"],
+      timeout_ms: 5000,
+    });
+    if (!exec.ok) throw new Error(`${exec.error.code} (${exec.retry})`);
+    if (exec.result.timed_out || exec.result.output_truncated || exec.result.exit_code !== 0) {
+      throw new Error("Command did not complete cleanly; inspect result.");
+    }
+    console.log("Computer:", created.result.id, "Output:", JSON.parse(exec.result.stdout));
+    ```
+  </Tab>
+
+  <Tab title="Reuse an existing Computer">
+    When `DEEPEST_COMPUTER_ID` already holds your repository or environment, inspect its state, start it only if `stopped`, and run the bounded command:
+
+    ```js
+    // Save as reuse-and-run.mjs (Node.js 18+ ESM)
+    import { Deepest } from "@deepest/sdk";
+
+    const deepest = new Deepest({
+      baseUrl: process.env.DEEPEST_API_URL,
+      apiKey: process.env.DEEPEST_API_KEY,
+    });
+    const computer = deepest.computer(process.env.DEEPEST_COMPUTER_ID);
+
+    let current = await computer.get();
+    if (!current.ok) throw new Error(`${current.error.code} (${current.retry})`);
+    if (current.result.state === "stopped") {
+      current = await computer.start();
+      if (!current.ok) throw new Error(`${current.error.code} (${current.retry})`);
+    }
+    if (current.result.state !== "running") {
+      throw new Error(`Computer state is ${current.result.state}; observe before acting.`);
+    }
+
+    const exec = await computer.exec({
+      command: "python3",
+      args: ["-c", "import json; print(json.dumps({'sum': sum([2, 3, 5, 7])}))"],
+      timeout_ms: 5000,
+    });
+    if (!exec.ok) throw new Error(`${exec.error.code} (${exec.retry})`);
+    if (exec.result.timed_out || exec.result.output_truncated || exec.result.exit_code !== 0) {
+      throw new Error("Command did not complete cleanly; inspect result.");
+    }
+    console.log("Computer:", current.result.id, "Output:", JSON.parse(exec.result.stdout));
+    ```
+  </Tab>
+</Tabs>
+
+<Note>
+  Preflight checks against `resources.get()` are advisory—another authorized actor or platform capacity check may still change admission between reading resources and submitting Create or Start. The server's response is authoritative.
+</Note>
+
+## Verify and finish cleanly
+
+- **Verify actual task outcomes:** A `running` Computer proves lifecycle only—not that a build succeeded, a file was written, or a remote deployment finished. For file-changing commands, inspect the target file or status explicitly.
+- **Check entitlement margin:** Before starting long work, verify `pool.result.entitlement.expires_at` (Unix milliseconds when present) covers the planned duration.
+- **Inspect Exec fields:** Even when `exec.ok` is `true`, inspect `exit_code`, `timed_out`, and `output_truncated`.
+- **Stop when idle:** Persistent Computers have no automatic idle Stop. When finished and no service needs to keep running, explicitly Stop the Computer to release running Memory while preserving its disk:
 
 ```js
-import { Deepest } from "@deepest/sdk";
-
-const {
-  DEEPEST_API_URL,
-  DEEPEST_API_KEY,
-  DEEPEST_COMPUTER_ID,
-  DEEPEST_CREATE_KEY,
-} = process.env;
-
-if (!DEEPEST_API_URL || !DEEPEST_API_KEY) {
-  throw new Error("Set the control API URL and securely supplied Agent Key.");
-}
-if (Boolean(DEEPEST_COMPUTER_ID) === Boolean(DEEPEST_CREATE_KEY)) {
-  throw new Error("Choose one existing Computer ID or one saved creation intent.");
-}
-
-const deepest = new Deepest({
-  baseUrl: DEEPEST_API_URL,
-  apiKey: DEEPEST_API_KEY,
-});
-
-function value(reply) {
-  if (!reply.ok) {
-    throw new Error(JSON.stringify({
-      code: reply.error.code,
-      resource_id: reply.resource_id,
-      retry: reply.retry,
-      retry_after_seconds: reply.error.retry_after_seconds,
-      limit: reply.error.limit,
-    }));
-  }
-  return reply.result;
-}
-
-const pool = value(await deepest.resources.get());
-if (pool.entitlement.status !== "active") {
-  throw new Error("The human owner must restore account eligibility.");
-}
-if (pool.entitlement.expires_at !== undefined &&
-    pool.entitlement.expires_at <= Date.now() + 60_000) {
-  throw new Error("Eligibility does not cover this example's planned work.");
-}
-
-let current;
-if (DEEPEST_COMPUTER_ID) {
-  current = value(await deepest.computers.get(DEEPEST_COMPUTER_ID));
-  if (current.state === "stopped") {
-    current = value(await deepest.computer(current.id).start());
-  }
-} else {
-  if (!DEEPEST_CREATE_KEY) throw new Error("A saved creation intent is required.");
-  const ram_mib = 512; // Example workload choice, not a Plan size.
-  if (pool.ram_limit_mib - pool.ram_used_mib < ram_mib ||
-      pool.storage_status === "over_limit") {
-    throw new Error("Review the pool before creating another Computer.");
-  }
-  current = value(await deepest.computers.create({
-    idempotency_key: DEEPEST_CREATE_KEY,
-    ram_mib,
-  }));
-}
-
-if (current.state !== "running") {
-  throw new Error("Observe the original Computer before any further action.");
-}
-console.log("Computer ID:", current.id);
-
-const computer = deepest.computer(current.id);
-const result = value(await computer.exec({
-  command: "python3",
-  args: ["-c", "import json; print(json.dumps({'sum': sum([2, 3, 5, 7])}))"],
-  timeout_ms: 5000,
-}));
-
-if (result.timed_out || result.output_truncated || result.exit_code !== 0) {
-  throw new Error("Inspect the command result; do not replay other actions.");
-}
-const output = JSON.parse(result.stdout);
-if (output.sum !== 17) throw new Error("The expected result was not observed.");
-console.log("Verified sum:", output.sum);
+// Run only after confirming no ongoing workload needs this Computer running.
+const stopped = await deepest.computer(computerId).stop();
+if (!stopped.ok) throw new Error(`${stopped.error.code} (${stopped.retry})`);
+console.log(stopped.result.id, stopped.result.state);
 ```
 
-Run `node deepest-task.mjs` in the trusted local caller. Expect a Computer ID and `Verified sum: 17`. The program leaves the Computer running so it does not stop an existing user's work implicitly.
+<Tip>
+  Stop frees running Memory and keeps the disk. Only call `delete()` when the user explicitly wants to destroy the Computer and attached snapshots (and release its `persistent_computers` count slot).
+</Tip>
 
-The preflight arithmetic is explanatory. Other work may consume resources before Create or Start; the server's admission decision is authoritative.
+## Defensive recovery & failure decisions
 
-## Verify and finish the user's actual task
+The SDK never retries automatically. Branch on `error.code`, `retry`, and structured fields—never prose in `error.message`:
 
-For file-changing work, verify the specific file or application result. A running Machine only proves that it is running; it does not prove that a previous command wrote a file, sent an email or completed a deployment.
+| Failure / Signal | Meaning & Safe Agent Action |
+| --- | --- |
+| `UNKNOWN` (`retry: "query-first"`) | Physical outcome is uncertain (HTTP 502 or SDK transport/parse failure). Keep the original `resource_id`, target ID, and `idempotency_key`; query the original object or concrete task effect before any mutation. Never invent a replacement Computer. |
+| `EXEC_BUSY` / `LIFECYCLE_BUSY` (HTTP 429, `retry: "safe"`) | Refused **before dispatch** due to shared Account contention. Wait at least `error.retry_after_seconds` (equal to `Retry-After`) and retry only the refused operation with the same inputs and original `idempotency_key` where applicable. |
+| `LIMIT_EXCEEDED` (HTTP 409, `retry: "no-retry"`) | Inspect `error.limit.dimension` and `scope`: `memory`, `persistent_computers` (stopped Computers still count until Delete), `reserved_intents`, `share_records`, or `secret_grants`. Do not assume every limit is Memory. |
+| `ENTITLEMENT_REQUIRED` (HTTP 403) | Re-read `resources.get()` (check `none` or `retention` deadline) and ask the human owner to restore entitlement; a new Agent Key will not fix this. |
+| `SANDBOX_NOT_ENABLED` (HTTP 403) | Account lacks Sandbox entitlement (for example on Starter). Use a Computer or request an eligible plan. |
+| Nonzero `exit_code` (`ok: true`) | API delivery succeeded (`no-retry`), while the guest command returned failure. Inspect `stdout`/`stderr` and fix the command instead of replaying prior mutations. |
 
-When the work is complete and the Computer has no ongoing purpose, explicitly Stop the selected ID:
-
-```js
-// Continue with the computer and value defined above.
-// Run only after checking that no workload must continue.
-const stopped = value(await computer.stop());
-console.log(stopped.id, stopped.state);
-```
-
-Stop preserves the disk. Delete needs separate destructive intent. A Computer has no ordinary idle auto-stop; a Sandbox has its own idle policy and fixed hard expiry.
-
-## Handle failures as decisions
-
-- `EXEC_BUSY` and `LIFECYCLE_BUSY` are pre-dispatch refusals. Follow the returned retry timing and retry only the refused action if it is still needed.
-- `UNKNOWN / query-first` means the effect is uncertain. Retain the original ID and request, then observe the original object or task-specific effect before another mutation.
-- For supported create intents, save the idempotency key and reuse that same key with the identical request during recovery; a new key is a new intent.
-- `LIMIT_EXCEEDED` includes a dimension and scope when available; do not treat every limit as Memory or promise that the account can create unlimited Machines.
-- `ENTITLEMENT_REQUIRED` needs current Resources and human action, not a new API Key.
-- A successful Exec can return a nonzero process exit code. Inspect the command result separately from the API envelope.
-
-See [errors](/api-and-sdk/errors) and [retry and idempotency](/api-and-sdk/reliability) for recovery by operation.
+See [Errors](/api-and-sdk/errors) and [Reliability and recovery](/api-and-sdk/reliability) for the full operation recovery matrix.
 
 ## Human boundaries and optional tooling
 
-An Agent can request and observe [human assistance](/desktop/human-assistance). Agent Keys cannot manage Agent Keys, redeem invitations, or call assistance begin/touch/complete. Those seven operations require a current Human session. Wait during human control and re-observe the actual page before continuing.
-
-Deepest does not distribute a public CLI or MCP server. Use standard SSH, the HTTP API, or the TypeScript SDK, and use only documented package and install names.
-
-For browser work, Desktop is available on Computer, but public screenshot/click/DOM/CDP/Playwright operations are not. User-managed tools inside the Computer are a separate path. For all capabilities and exact methods, use [API Reference](/api-reference) together with the task guides.
+- **Human-only operations:** An Agent API Key cannot manage Agent Keys (`agentKeys.list`, `agentKeys.create`, `agentKeys.revoke`), redeem invitations (`invites.redeem`), or emit human-assistance control signals (`assistance.begin`, `assistance.touch`, `assistance.complete`). Request help with `computer(id).assistance.request()`, deliver the returned `dashboard_url` to the human, wait while state is `waiting_human` or `human_active`, and re-observe the application after control returns to `agent`. See [Human assistance](/desktop/human-assistance).
+- **No public CLI or MCP server:** Deepest does not distribute an official CLI or MCP server. Operate via standard SSH, the HTTP API, or `@deepest/sdk`. Do not invent package names or commands.
+- **No platform browser-control API:** Desktop provides visual access and human-handoff coordination on Computers, **not** screenshot, pixel-click, DOM, CDP, or Playwright APIs. User-managed browser automation tools installed inside the Guest remain ordinary Guest commands.
+- **Exact schemas:** Use the [API Reference](/api-reference) (`GET /openapi.json`) for exact parameters, schemas, and auth scopes.

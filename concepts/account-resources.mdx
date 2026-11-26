@@ -1,212 +1,193 @@
 ---
 title: "Understand the Account resource pool"
 sidebarTitle: "Account resources"
-description: "Use current Memory, shared CPU, Storage, network and eligibility observations to choose, start and resize Deepest Machines."
+description: "Use current Memory, shared CPU, Storage, persistent Computer limits, network policy, and eligibility observations to plan and run Deepest Machines."
 keywords:
   - Deepest account resource pool
   - shared CPU
   - running Memory
   - stopped Computer storage
-  - Machine limits
+  - persistent_computers
   - resources.get
 ---
 
-Deepest assigns resources to an **Account**. Computers and Sandboxes in that Account draw from the same pool. Creating another Machine does not create another CPU budget, another network allowance or another Storage entitlement.
+Deepest assigns resources to an **Account**. Computers and Sandboxes in that Account share one pool for running Memory, shared CPU (`shared_cpus`), Storage, and network Fair Use policy. Creating another Machine never multiplies your CPU budget, storage quota, or network allowance.
 
-Use this page before starting parallel work, increasing Memory or deciding whether to keep a Machine running. The values returned by `resources.get()` describe your Account now. Numbers in the worked examples below are illustrative; they are not advertised plans.
+<Note>
+  **Commercial Beta plans & runtime authority:** Deepest Commercial Beta is invite-only with **no Free plan**. Listed monthly/annual prices are published formal plan reference prices; during Beta, self-serve checkout and automatic renewal are disabled. Always read `resources.get()` at runtime as the single source of truth for an Account's effective limits and eligibility rather than hardcoding plan numbers.
+</Note>
 
-## Read the pool and the Machines together
+## Formal Commercial Beta plans
 
-In the Console, open **Machines** and review **Account resource pool**. It shows **Memory**, **Storage** and **Shared CPU** for the Account.
+| Plan | Shared CPU | Running Memory | Storage | Persistent Computers | Sandbox | Paid Network Fair Use | Reference Price (Beta display) |
+| --- | --- | --- | --- | --- | --- | --- | --- |
+| **Starter** | 2 shared cores | 4 GiB | 20 GB | 50 | Disabled | 100 Mbps (200 GB → 10 Mbps; 400 GB → 2 Mbps) | \$9/mo (\$8/mo billed annually) |
+| **Pro** | 4 shared cores | 8 GiB | 50 GB | 500 | Enabled | 100 Mbps (200 GB → 10 Mbps; 400 GB → 2 Mbps) | \$18/mo (\$16/mo billed annually) |
+| **Max 16** | 8 shared cores | 16 GiB | 100 GB | 1,000 | Enabled | 100 Mbps (200 GB → 10 Mbps; 400 GB → 2 Mbps) | \$35/mo (\$30/mo billed annually) |
+| **Max 32** | 8 shared cores | 32 GiB | 100 GB | 1,000 | Enabled | 100 Mbps (200 GB → 10 Mbps; 400 GB → 2 Mbps) | \$68/mo (\$60/mo billed annually) |
 
-For an Agent or application, install the supplied [TypeScript SDK](/api-and-sdk/typescript), then run the following from a trusted local process. Set `DEEPEST_API_URL` to the configured control API origin and `DEEPEST_API_KEY` to an Agent Key for this Account. Never put that Key in a Machine or a runtime link.
+- **Persistent Computer limits (`50 / 500 / 1,000 / 1,000`):** Stopped, reserved, and pending Computers continue to occupy slots. **Clone** creates a new Computer and consumes a slot; **Start, Stop, Resize, Snapshot, and Restore** do not consume additional slots. Confirmed **Delete** releases a slot. **Sandboxes** do not count against the persistent Computer limit.
+- **Starter excludes Sandboxes:** `sandbox_enabled` is `false` on Starter; Sandbox calls fail with `SANDBOX_NOT_ENABLED`.
 
-```javascript
+## Read the pool and Machines together
+
+In the Console, open **Machines** to review the **Account resource pool** (**Memory**, **Storage**, and **Shared CPU**). From an Agent or trusted local process using [`@deepest/sdk`](/api-and-sdk/typescript):
+
+```js
 import { Deepest } from "@deepest/sdk";
 
-function requiredEnv(name) {
-  const value = process.env[name];
-  if (!value) throw new Error("Set " + name);
-  return value;
-}
-function result(reply) {
-  if (!reply.ok) throw new Error(JSON.stringify(reply));
-  return reply.result;
-}
 const deepest = new Deepest({
-  baseUrl: requiredEnv("DEEPEST_API_URL"),
-  apiKey: requiredEnv("DEEPEST_API_KEY"),
+  baseUrl: process.env.DEEPEST_API_URL,
+  apiKey: process.env.DEEPEST_API_KEY,
 });
 
-const pool = result(await deepest.resources.get());
-const computers = result(await deepest.computers.list());
-const sandboxes = result(await deepest.sandboxes.list());
+const pool = await deepest.resources.get();
+const computers = await deepest.computers.list();
+const sandboxes = await deepest.sandboxes.list();
+if (!pool.ok || !computers.ok || !sandboxes.ok) {
+  throw new Error("Inspect the failed envelope before acting.");
+}
 
 console.log({
-  eligibility: pool.entitlement,
-  memoryAvailableMiB: Math.max(0, pool.ram_limit_mib - pool.ram_used_mib),
-  sharedCpuCores: pool.shared_cpus,
-  storageStatus: pool.storage_status,
-  storageUsedBytes: pool.storage_used_bytes,
-  sandboxEnabled: pool.sandbox_enabled,
-  counts: pool.machine_counts,
-  countConstraints: pool.machine_count_constraints,
+  eligibility: pool.result.entitlement,
+  memoryAvailableMiB: Math.max(0, pool.result.ram_limit_mib - pool.result.ram_used_mib),
+  sharedCpuCores: pool.result.shared_cpus,
+  storageStatus: pool.result.storage_status,
+  storageUsedBytes: pool.result.storage_used_bytes,
+  sandboxEnabled: pool.result.sandbox_enabled,
+  counts: pool.result.machine_counts,
+  countConstraints: pool.result.machine_count_constraints,
 });
-console.table(computers);
-console.table(sandboxes);
+console.table(computers.result);
+console.table(sandboxes.result);
 ```
 
-Success means three successful envelopes with the Account's actual observations. A list can be empty. A resource observation is not a reservation: another authorized actor can use capacity between this read and your next request. The server checks admission again for the operation.
-
-If a request fails, keep the entire failure envelope. Do not replace an unavailable observation with zero or assume that a failed list means no Machines exist.
+<Warning>
+  A resource read is an observation, **not a reservation**. Another authorized caller can consume capacity before your next Create or Start, and platform admission checks physical capacity on every request. Never replace a failed or missing observation with `0` or assume an error means no Machines exist.
+</Warning>
 
 ## Running Memory is configured Memory
 
-The running pool accounts for each Machine's configured Memory. It does not bill or admit Machines according to how little RAM a sleeping process happens to use.
+The running pool tracks each Machine's **configured** Memory (`ram_mib`), not instantaneous Linux RSS or guest `free`:
 
-- A running, starting or paused Machine occupies running Memory. A draining Machine retains its allocation until release is confirmed.
-- A stopped Computer occupies no running Memory, but its disk remains.
-- An unresolved operation can keep Memory occupied conservatively. A lost response is not evidence that capacity was released.
-- New Computer and Sandbox sizes, and Computer Resize targets, use 256 MiB increments with a 256 MiB minimum.
-- MiB and GiB are binary units: 1 GiB is 1,024 MiB. Account Storage and network counters are returned in bytes.
+- `running`, `starting`, `paused`, and draining Machines occupy running Memory until release is confirmed.
+- A **stopped** Computer occupies **0 running Memory**, while keeping its disk on Account Storage.
+- An unresolved (`UNKNOWN`) operation holds Memory conservatively until settled; a lost response is never evidence that Memory was released.
+- New Computer/Sandbox allocations and Computer Resize targets require **256 MiB increments** with a **256 MiB minimum**. (`1 GiB = 1,024 MiB`; Storage and network thresholds use bytes.)
+- Inside Linux, usable memory reported by `/proc/meminfo` is slightly lower than `ram_mib` due to kernel and device overhead.
+- Stopped Computers can collectively exceed `ram_limit_mib` in configured size; each Start must fit currently available running Memory.
 
-A Machine's `ram_mib` is its configured capacity. The Linux guest may report a smaller usable total because operating-system and device overhead are not application memory. A process's RSS, Linux `free`, and the Account's occupied Memory answer different questions.
+### First-Computer recommendation
 
-Stopped Computers may collectively have more configured Memory than the Account can run at once. Each later Start must fit the pool at that time.
-
-### The first-Computer recommendation
-
-An eligible Account with no Computer records may receive `recommended_first_computer_ram_mib`. It is a suggestion, bounded by current available Memory. It is neither a reservation nor an automatic creation.
-
-The field is omitted when a Computer already exists, when an unresolved creation already has an identity, or when there is insufficient eligible Memory. Its absence does not mean “create a new Computer with a guessed default.” Check existing Machines and earlier requests first.
-
-A caller may deliberately choose more than the recommendation if the workload and current pool justify it. The API still decides whether the request can be admitted.
+When an active Account has zero Computer records (including zero reserved or pending creation intents) and sufficient available Memory, `resources.get()` includes `recommended_first_computer_ram_mib`. It is a convenience hint (up to half the pool, capped at 4 GiB, rounded down to 256 MiB), not a reservation or automatic creation. Its absence means at least one Computer record/intent exists or Memory is insufficient—never treat an omitted hint as permission to create with a guessed default.
 
 ## Shared CPU is one Account budget
 
-`shared_cpus` is the Account's shared CPU limit. A newly created or cold-started Computer exposes that number of vCPUs, so a busy Machine can use the Account budget while its neighbors are idle.
+`shared_cpus` is the Account's aggregate CPU allowance. Each new or cold-started Guest exposes `shared_cpus` vCPUs so a single active Machine can burst up to the full Account CPU budget while neighbors are idle.
 
-It is not a separate purchase of that many dedicated cores for every Machine. If four Machines compile at the same time, they compete for the same Account budget. Keeping additional idle services or browsers running can also consume some of that budget.
+When multiple Computers or Sandboxes run CPU-intensive tasks concurrently, Linux cgroup scheduling shares that same `shared_cpus` quota across all running Machines in the Account—latency and throughput scale with competition. Keep unneeded Machines stopped so active workloads get full shared CPU headroom.
 
-More parallel Machines can improve isolation or overlap waiting work. It does not necessarily improve total compute throughput. Before creating another build worker, consider whether it will mostly wait on network or perform CPU-intensive work alongside an existing build.
-
-A running Machine does not promise an immediate vCPU topology change when the Account's CPU entitlement changes. Normal cold startup applies the current Account CPU configuration.
+A live change to an Account's CPU entitlement applies on the next normal cold Start, not necessarily mid-flight to an already running Guest.
 
 ## Storage remains in use after Stop
 
-Account Storage covers owned writable disks, snapshots and clones. Shared disk blocks are counted according to actual storage observations; multiplying a Machine's virtual disk size by the number of Machines is not a reliable usage calculation.
+Account Storage tracks owned writable disks, snapshots, and clones using Host storage accounting (`storage_used_bytes`), where shared blocks are measured once rather than summed from virtual disk sizes.
 
-Stop releases running resources but retains disk usage. Removing a file inside Linux may not immediately lower `storage_used_bytes`. A snapshot can still retain its previous contents, and reusable storage may need explicit reclamation.
+Stopping a Computer releases running Memory but **retains its disk and Storage usage**. Deleting a file inside Linux or running `fstrim` does not immediately credit `storage_used_bytes`, especially when snapshots still reference old blocks.
 
-When `storage_status` is `over_limit`, new storage-growing actions such as Create, Clone and Snapshot are rejected. An existing Computer can still be started for authorized cleanup, subject to current running eligibility and Memory/capacity checks. There is no automatic deletion of your data to make an Account fit a lower quota.
+When `storage_status` reaches `over_limit`, growth operations (**Create, Clone, Snapshot**) are rejected with `STORAGE_LIMIT_EXCEEDED`. Existing Computers can still be started for authorized cleanup (subject to active entitlement and available Memory); Deepest never deletes your files automatically to fit a lower quota.
 
-The normal cleanup path is:
+<Steps>
+  <Step title="Inspect files and snapshots">
+    Check what consumes space inside the Computer and review whether attached [disk snapshots](/computers/snapshots-and-restore) retain deleted blocks.
+  </Step>
+  <Step title="Delete only explicitly disposable data">
+    Remove unwanted guest files and discard snapshots you no longer need.
+  </Step>
+  <Step title="Stop the Computer explicitly">
+    Save work and call `stop()`—storage reclamation requires a stopped Computer.
+  </Step>
+  <Step title="Run Storage Reclaim and re-read Resources">
+    Call [Storage Reclaim](/computers/storage-reclaim) and read `resources.get()` again to verify actual Account usage. Reclaim makes no guarantee of a fixed byte reduction while snapshots or concurrent writes remain.
+  </Step>
+</Steps>
 
-1. Inspect your own files and decide what can be deleted.
-2. Remove only those files and snapshots you no longer need.
-3. Stop the Computer explicitly.
-4. Request [storage reclamation](/computers/storage-reclaim).
-5. Read Resources again and check the actual Account usage.
+## Machine counts and constraints
 
-A reclamation result does not promise a particular number of bytes. Retained snapshots and concurrent writes on other Machines can keep Account usage unchanged or increase it.
+`machine_counts` reports Computers and Sandboxes separately:
 
-## Machine counts are observations, not extra capacity
-
-`machine_counts` separates Computers and Sandboxes. Within each group:
-
-| Observation | How to use it |
+| Observation | Meaning |
 | --- | --- |
-| `total` | Retained Machine identities, including stopped Machines and the reserved and pending subsets. Snapshots are separate. |
-| `reserved` | Creation identities for work not yet dispatched. These already count in `total`. |
-| `pending` | Unresolved lifecycle transitions. These already count in `total` and may also occupy Memory. |
-| `occupied` | Machines charged to the running Memory pool, including conservative holds. |
-| `resident` | Machines with observed residency. The field can be omitted when residency cannot be determined. |
+| `total` | Retained Machine identities, **including** stopped Machines plus `reserved` and `pending` subsets (snapshots are separate). |
+| `reserved` | Undispatched creation intents; already counted inside `total`. |
+| `pending` | Unresolved lifecycle transitions; already counted inside `total` and may conservatively occupy Memory. |
+| `occupied` | Machines currently charged to the running Memory pool. |
+| `resident` | Observed active runtime instances; omitted when residency cannot be confirmed. |
 
-Do not add `total + reserved + pending`. That double counts identities.
+<Warning>
+  Do **not** compute `total + reserved + pending`—`reserved` and `pending` are already included in `total`.
+</Warning>
 
-An empty `machine_count_constraints` array means no numeric Machine-count constraint is currently reported as applicable. It is **not an unlimited-capacity or unlimited-Machine commercial guarantee**. Memory, Storage, Sandbox eligibility, platform admission and abuse protection still apply. An omitted field is not an empty array.
+Check `machine_count_constraints` for active limits. When an active plan defines a persistent Computer limit (`50 / 500 / 1,000 / 1,000`), `machine_count_constraints` reports `kind: "computer"`, `scope: "retained"`, `source: "entitlement"`, `limit`, and `used` (which includes stopped, reserved, and pending Computers). An empty `machine_count_constraints` array means no numeric Machine-count limit is currently reported—it is **not** an unlimited-capacity guarantee. An omitted field is not equivalent to an empty array.
 
-When `machine_count_constraints` contains entries, inspect their Machine kind, retained/resident scope, and entitlement/platform source. A retained count and a running count measure different things.
+## Network policy and observations
 
-## Network policy and current observations
+All Machines share the Account's network policy. Paid plans (Starter, Pro, Max 16, Max 32) use the `paid` class: **100 Mbps** normal Account rate cap, scaling down to **10 Mbps** after **200 GB** and **2 Mbps** after **400 GB** of Guest public Internet traffic (RX + TX combined, measured per UTC calendar month). Throttling resets monthly and never disconnects or deletes Machines.
 
-All Machines share Account network policy. Additional Machines do not multiply the allowance.
+- `network_entitlement`: desired plan policy while `entitlement.status === "active"`.
+- `network`: recent verified observation (`status` such as `known` or `partial`, `observed_at_ms`, `effective_policy`, `account_rate_cap_bps` in bits/sec, and optional `egress_usage_bytes` in decimal bytes). A configured rate cap is a ceiling, not guaranteed throughput.
+- Missing `network` or omitted `egress_usage_bytes` means **unknown**, never zero usage or unlimited speed.
+- Platform-forwarded SSH, Preview, Share, and Desktop traffic uses a separate metering path from Guest outbound Internet RX+TX.
+- If an Account's network class changes while Machines are resident, `effective_policy` updates on the next Start after all Account Machines have stopped.
 
-`network_entitlement` describes the desired plan policy while entitlement is active. `network.effective_policy`, when present, describes the policy associated with the current verified observation. These can temporarily differ after an entitlement change while Machines remain resident.
-
-The network usage counter covers Guest-initiated public Internet traffic and its replies, counting both RX and TX. Platform-forwarded SSH, Preview, Share and Desktop traffic is a separate metering scope; do not infer that every transferred byte appears in this Guest egress counter.
-
-- Fair Use is measured by UTC calendar month and reduces the Account rate at policy thresholds.
-- `account_rate_cap_bps` is in **bits per second**; usage and thresholds are in **bytes**.
-- A configured rate cap is not a guaranteed throughput. Shared infrastructure and external networks can reduce delivered speed.
-- `network` may be omitted. A partial observation may omit `egress_usage_bytes`. Neither means zero usage.
-- Inspect `observed_at_ms` and `status` before explaining a slow transfer.
-
-See [network and outbound access](/network/outbound-and-bandwidth) for connection boundaries and troubleshooting.
+See [Outbound networking and bandwidth](/network/outbound-and-bandwidth) for details.
 
 ## Eligibility and retention
 
-The Account can be signed in without an active running entitlement. Check `entitlement.status` before planning work:
+Check `entitlement.status` before planning work:
 
-| Status | Practical consequence |
+| Status | Practical effect | Next action |
+| --- | --- | --- |
+| `active` | Eligible for Create, Start, Resize, and runtime access within pool and platform capacity | Check `expires_at` margin before long tasks |
+| `none` | Signed in without active compute entitlement (Beta has no Free plan) | Redeem an Invite in the Console; do not loop Start |
+| `retention` | Entitlement expired; running Machines are stopped and Computer disks enter the 30-day retention window | Restore entitlement before `retention_deadline` to keep original disks |
+
+Dates (`expires_at`, `retention_deadline`) are absolute **Unix milliseconds**, not durations.
+
+After entitlement expires, public pool limits can drop to zero while physical stopping settles. Computer disks remain preserved for **30 days** without providing free compute or offline export. Restoring active entitlement within the retention window recovers the original Computer IDs and disks in place—it does not reinstall or auto-Start them. Sandboxes keep their independent **24-hour** hard expiry regardless of Computer retention.
+
+## Worked resource decisions
+
+<AccordionGroup>
+  <Accordion title="Reuse an existing Computer or create a new one?">
+    Suppose an Account has 8,192 MiB total, a 4,096 MiB Computer running, and a 1,024 MiB Sandbox running (`5,120 MiB` used, `3,072 MiB` available).
+
+    A 2,048 MiB task fits the Memory arithmetic—and first check `machine_count_constraints` (`persistent_computers`) and whether the existing 4,096 MiB Computer already holds the right repo and environment. Reusing avoids an extra slot and extra Memory; creating another Machine makes sense only for an independent disk or dependency boundary, and still requires server admission.
+  </Accordion>
+
+  <Accordion title="Budget parallel work against shared CPU">
+    With the same 8,192 MiB pool and `shared_cpus: 2`, adding a second 2,048 MiB Computer raises occupied Memory to 7,168 MiB (`1,024 MiB` remaining), **but adds zero CPU cores**. If both Computers run heavy builds concurrently, they compete for the same two shared cores along with any active Sandbox. Serialize CPU-bound builds when total CPU is the bottleneck, or use multiple Machines when tasks mostly wait on I/O or need separate environments.
+  </Accordion>
+
+  <Accordion title="Free Memory without deleting work">
+    Stopping the 1,024 MiB Sandbox above returns occupied Memory to 4,096 MiB once Stop confirms—do not double-spend expected capacity before Stop settles. Remember that a stopped Computer keeps its disk (and still occupies a `persistent_computers` slot), and a running shrink (`resize`) returns `restart_required` without freeing Memory until an explicit Stop → Resize → Start completes.
+  </Accordion>
+
+  <Accordion title="Recover from over_limit Storage">
+    Suppose Storage limit is 20 GB and `storage_used_bytes` is 21 GB (`storage_status: "over_limit"`). Stopping a Computer frees running RAM, **not Storage**. Start the intended Computer (permitted when eligible and Memory fits), delete verified disposable files and obsolete snapshots, explicitly Stop, run [Storage Reclaim](/computers/storage-reclaim), and re-read `resources.get()` to confirm usage dropped below limit.
+  </Accordion>
+</AccordionGroup>
+
+## Recovering from resource refusals
+
+| Error / Signal | Safe decision |
 | --- | --- |
-| `active` | Requests may use the current pool, subject to admission and feature eligibility. |
-| `none` | Sign-in alone has not granted running resources. |
-| `retention` | Running entitlement has ended; retained Computer disks are awaiting recovery of eligibility or cleanup at the deadline. |
+| `LIMIT_EXCEEDED` (`dimension: "memory"`) | Re-read Resources; stop unneeded running work, choose smaller Memory (256 MiB steps), or upgrade entitlement |
+| `LIMIT_EXCEEDED` (`dimension: "persistent_computers"`) | Delete unneeded Computers (Stop alone keeps the slot occupied); Sandboxes do not use Computer slots |
+| `LIMIT_EXCEEDED` (`reserved_intents`, `share_records`, `secret_grants`) | Resolve the specific dimension (`reserved_intents` / Shares / Machine grants); shrinking Memory does not fix these |
+| `STORAGE_LIMIT_EXCEEDED` | Clean disposable data/snapshots on an existing Computer, Stop, and run Storage Reclaim |
+| `LIFECYCLE_BUSY` (HTTP 429, `retry: "safe"`) | Wait at least `error.retry_after_seconds` (equal to `Retry-After`) and retry explicitly with the original key where applicable |
+| `RUNTIME_UNAVAILABLE` (`retry: "safe"`) | Account entitlement does not guarantee immediate host capacity; wait and retry deliberately |
+| `UNKNOWN` (`retry: "query-first"`) | Query the original Machine/intent before mutating again; never create replacements |
 
-Dates such as `expires_at` and `retention_deadline` are absolute Unix milliseconds. Read them as dates, not durations.
-
-After entitlement expires, public limits can become zero while actual usage remains nonzero until normal Stop is confirmed. This is not a negative-capacity calculation to work around. Stop does not delete the retained Computer disk. Retention is normally 30 days from entitlement expiry; use the returned deadline for the Account.
-
-Restoring eligibility before cleanup preserves the same Computer identity and disk, and does not automatically Start it. Retention does not promise free compute or an online file-export session without valid running entitlement. Sandbox's own hard expiry remains independent.
-
-## Worked decisions
-
-### Reuse an environment or create one
-
-Suppose an Account has 8,192 MiB, a 4,096 MiB project Computer and a 1,024 MiB Sandbox running. Occupied Memory is 5,120 MiB, leaving 3,072 MiB.
-
-A 2,048 MiB task fits the Account arithmetic. First check whether the project Computer already has the correct repository, dependencies and trust boundary. Reusing it avoids another environment. A separate Machine is useful when the task needs an independent disk or isolation from uncertain dependencies. The final request can still fail if platform capacity is unavailable.
-
-### Budget a new parallel task and shared CPU
-
-Use the original 8,192 MiB Account, 4,096 MiB Computer and 1,024 MiB Sandbox again. Suppose the Account also reports `shared_cpus: 2`. A separate 2,048 MiB Computer would bring occupied Memory to 7,168 MiB and leave 1,024 MiB after successful admission.
-
-That new Computer does not add two more CPU cores to the Account budget. If both Computers run CPU-heavy builds simultaneously, they compete within the same shared two-core allowance, along with any active Sandbox work. Do not estimate four guaranteed cores or promise twice the throughput. Reuse or serialize the build when total CPU is the constraint; a separate Machine can still be useful for independent files, trust boundaries or overlap with network waits. Read the actual workload and current Resources before deciding.
-
-### Grow while another task runs
-
-With the same pool, increasing the project Computer from 4,096 to 6,144 MiB needs 2,048 MiB additional running Memory. If admitted, occupied Memory becomes 7,168 MiB.
-
-Read the Resize `disposition`. `live` means the change is applied through the running path; guest visibility can converge asynchronously. `restart_required` leaves the current configuration and requires an authorized Stop → Resize → Start. See [Memory Resize](/computers/resize).
-
-### Free capacity without deleting work
-
-Return to the original 5,120 MiB occupied example. After the completed 1,024 MiB Sandbox is explicitly stopped and release is confirmed, occupied Memory becomes 4,096 MiB and available Memory becomes 4,096 MiB. Until the observed transition settles, do not spend that expected release twice. The Sandbox disk remains only until its hard expiry; Stop does not extend that deadline or free its Storage. A persistent Computer can be stopped for longer-term reuse. Delete only assets and snapshots the user has decided to discard.
-
-Requesting a smaller size on a running Computer does not immediately free the difference. Running shrink returns `restart_required`. Re-read Resources only after the explicit stopping/resizing sequence succeeds.
-
-### Recover from over-limit Storage and read back the result
-
-Suppose Resources reports a Storage limit of 10 GiB (10,737,418,240 bytes), used Storage of 11 GiB (11,811,160,064 bytes), and `storage_status: "over_limit"`. There is a 1 GiB excess. Stopping a 4,096 MiB Computer releases its running Memory but leaves the observed 11 GiB of retained Storage; it does not solve this problem.
-
-Inspect that Computer and its snapshots first. Suppose you identify 2 GiB of disposable logs. Delete those files only after confirming they are no longer needed, and separately decide whether snapshots retaining their old blocks may be deleted. Start an existing Computer for cleanup only with valid running eligibility and Memory; do not assume over-limit Storage grants free compute. Then explicitly Stop, request reclaim and read Account Resources again.
-
-If the new observation is 9.5 GiB (10,200,547,328 bytes) with `within_limit`, the Account has 0.5 GiB of observed headroom. This is an illustrative readback, not a promise that deleting 2 GiB returns exactly 1.5 GiB. If usage stays at 11 GiB, inspect retained snapshots and reclaim results; if it rises, include concurrent writes from other Machines. Do not repeat deletion or reclaim blindly. A later storage-growing request is still subject to the then-current admission decision.
-
-### Recover from limits
-
-| Result | Appropriate decision |
-| --- | --- |
-| `LIMIT_EXCEEDED`, `error.limit.dimension=memory` | Re-read the pool; stop authorized idle work, choose less Memory, or obtain more entitlement. |
-| `LIMIT_EXCEEDED` with another dimension | Resolve that dimension. Reducing Memory does not fix a secret-grant or undispatched-request limit. |
-| `STORAGE_LIMIT_EXCEEDED` | Inspect retained disks/snapshots and follow cleanup; Stop alone does not free Storage. |
-| `LIFECYCLE_BUSY` with `retry=safe` (HTTP 429) | The lifecycle action was refused before dispatch. Wait at least `error.retry_after_seconds` (equal to HTTP `Retry-After`), then explicitly retry only the still-needed action with its original creation key where supported. More available Memory does not bypass this protection. |
-| `RUNTIME_UNAVAILABLE` with `retry=safe` | Capacity or execution infrastructure is unavailable; a later deliberate retry may be appropriate. Account entitlement is not guaranteed physical capacity. |
-| `UNKNOWN` with `retry=query-first` | Query the original Machine and its actual effect. Retain the original creation key; do not launch replacement work. |
-
-## Agent decision checklist
-
-Before a mutation, establish the user goal, select the correct existing Machine if suitable, read eligibility and the shared pool, estimate the incremental running Memory, and keep any creation intent stable. After success, verify the Machine state and workload result. When work ends, stop or delete only according to the user's retention needs.
-
-The SDK does not make these decisions or automatically stop other Machines. Exact fields and operation schemas remain in the [API reference](/api-reference); this guide explains how to use those facts.
+Exact field definitions live in the [API Reference](/api-reference). Continue with [Access and retention](/account/access-and-retention) or [Computer lifecycle](/computers/lifecycle).

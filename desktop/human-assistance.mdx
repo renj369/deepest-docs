@@ -1,40 +1,39 @@
 ---
 title: "Ask a human to help an Agent"
-description: "Request a handoff into the same Computer, let an authenticated human act, and resume only after re-observing the result."
+description: "Request a handoff into the same Computer, let an authenticated human act in the Console, and resume only after re-observing the result."
 keywords: ["Deepest human takeover", "human assistance", "Agent handoff", "browser login", "same browser session"]
 ---
 
-Human assistance coordinates an Agent and a person working in the same Computer. It is useful when the human must inspect a page, complete a sign-in step, make a judgment, or perform an action the Agent should not perform itself.
+Human assistance coordinates an Agent and a person working inside the same Computer. Use it when a person needs to solve a CAPTCHA, complete OAuth/2FA login, review a sensitive action, or make a judgment call.
 
-The Agent requests help and supplies the Dashboard link. The human signs in to Deepest, views the existing desktop, takes control, and hands it back. The Agent then checks what actually changed.
+The Agent requests assistance and passes the returned `dashboard_url` to the human. The human signs in to the Console, views the existing Desktop, takes control, completes the step, and returns control to the Agent.
 
-Assistance is a cooperative handoff, not an operating-system input lock. Ordinary Desktop access remains available to the owner, and the Agent must stop its own conflicting actions while waiting or while the human is active.
+<Note>
+  Assistance is a **cooperative handoff**, not an OS-level input lock. Ordinary Desktop access stays available to the account owner, so the Agent must pause conflicting browser or desktop actions while waiting or while a human is active.
+</Note>
 
 ## Prerequisites
 
-The target Computer must belong to the Account and be Running. Prepare the relevant application state before asking for help. If your automation uses a browser, confirm that the visible Desktop contains the intended browser/profile/session; Deepest does not automatically attach an arbitrary automation library to it.
+- The target Computer must belong to the Account and be `running`.
+- Prepare the visible browser or application state first (Deepest does not automatically attach an arbitrary automation library to Chromium).
+- **Agent side:** Authenticate with an Agent API Key (`assistance.request()` and `assistance.get()`).
+- **Human side:** Must sign in to the same Account in the Web Console. Human-side signals (`begin`, `touch`, `complete`) require a current Human session—an Agent API Key cannot invoke them.
 
-The Agent needs an Account Agent Key or an authenticated permitted caller. The human needs a current Human session in the same Account. The three human actions—begin, touch, and complete—cannot be authorized with an Agent Key.
-
-## Request assistance
-
-With the [TypeScript SDK](/api-and-sdk/typescript) installed:
+## Request assistance from the Agent
 
 ```js
 import { Deepest } from "@deepest/sdk";
 
-const { DEEPEST_API_URL, DEEPEST_API_KEY, COMPUTER_ID } = process.env;
-if (!DEEPEST_API_URL || !DEEPEST_API_KEY || !COMPUTER_ID) {
-  throw new Error("Set the control API URL, Agent Key, and Computer ID.");
-}
-const deepest = new Deepest({ baseUrl: DEEPEST_API_URL, apiKey: DEEPEST_API_KEY });
-const computer = deepest.computer(COMPUTER_ID);
+const deepest = new Deepest({
+  baseUrl: process.env.DEEPEST_API_URL,
+  apiKey: process.env.DEEPEST_API_KEY,
+});
+const computer = deepest.computer(process.env.DEEPEST_COMPUTER_ID);
 
-// Pause your own conflicting browser or desktop actions before requesting help.
+// Pause conflicting browser or desktop automation before requesting help.
 const reply = await computer.assistance.request();
 if (!reply.ok) {
-  console.error(reply.error.code, reply.retry, reply.resource_id);
-  process.exit(1);
+  throw new Error(`${reply.error.code} (${reply.retry})`);
 }
 console.log({
   state: reply.result.state,
@@ -43,93 +42,80 @@ console.log({
 });
 ```
 
-Expect `waiting_human` and an `assistance_id`, with a Dashboard deep link. Provide that link and a concise explanation of the requested human action. Do not send an Account Key or substitute a raw Viewer link.
+Expect `state: "waiting_human"`, an `assistance_id`, and a control-origin `dashboard_url`. Send that link and a concise description of what the human should do—never send an Account API Key or a raw runtime `viewer_url`.
 
-Only one current assistance request exists per Computer. Repeating request while one remains active returns that request; it is not a way to extend its absolute lifetime.
+Only one active assistance request exists per Computer. Calling `assistance.request()` again while one is active returns the existing request without extending its 1-hour lifetime.
 
-## What the human does
+## What the human does in the Console
 
-The Console opens the matching Computer and request. A user who is signed out signs in and returns to the same deep link.
+<Steps>
+  <Step title="Open the Dashboard link">
+    The Console opens the Computer's assistance view (prompting for sign-in first if signed out) showing the initially read-only Desktop.
+  </Step>
+  <Step title="Take control">
+    Click the picture or select **Take control** to begin (`assistance.begin`).
+  </Step>
+  <Step title="Complete the step (and extend if needed)">
+    Perform the login, 2FA, or review. Select **Extend** when more active time is needed—ordinary keyboard typing and mouse clicks do not automatically renew the 120-second idle timer.
+  </Step>
+  <Step title="Return to agent">
+    Select **Return to agent** (`assistance.complete`). The Console disables assistance input before handing control back. To keep using the Desktop manually outside an Agent handoff, select **Open Desktop**.
+  </Step>
+</Steps>
 
-1. Inspect the initially read-only desktop.
-2. Click the picture or choose **Take control** to begin.
-3. Perform the requested action. Choose **Extend** when you need more active time; ordinary typing and clicking do not automatically send a renewal.
-4. Choose **Return to agent** when finished. The picture can remain visible in read-only mode.
+## States and timers
 
-After the assistance ends, **Open Desktop** takes you to ordinary Desktop access. Opening the page alone does not tell the Agent that the human has acted.
-
-When the human chooses **Return to agent**, the Console disables assistance input before completing the handoff. Ordinary Desktop is a separate owner entry and does not require an assistance request.
-
-## Understand the states and timers
-
-| State | What it establishes | Agent behavior |
+| State | Meaning | Agent behavior |
 | --- | --- | --- |
-| `waiting_human` | An unexpired request awaits a human | Keep conflicting actions paused; communicate the exact task |
-| `human_active` | The human has begun the handoff | Do not click/type over them; observe state without fabricating activity |
-| `agent` | No active assistance request remains | Re-observe the application; this does not prove the requested task succeeded |
+| `waiting_human` | Unexpired request awaits a human | Keep conflicting actions paused; send `dashboard_url` to the user |
+| `human_active` | Human has started the handoff | Do not click, type, or drive the browser; poll at a reasonable interval |
+| `agent` | No active assistance request | Re-observe the actual browser or application before resuming |
 
-A request expires one hour after creation. Assistance returns to `agent` 120 seconds after begin or the most recent accepted Human touch if no further touch arrives. The Console sends a touch when the human chooses **Extend**; a custom Human UI can send the same operation in response to a real human activity event. A touch does not extend the one-hour absolute lifetime. Do not send synthetic periodic touches to impersonate a human or keep an abandoned handoff alive.
+<Warning>
+  **Timers do not prove task success:**
+  - A request expires **1 hour** after creation.
+  - Active handoff automatically returns to `agent` **120 seconds** after `begin` or the latest accepted `touch` (triggered by **Extend** in the Console).
+  - Computer Stop or a platform restart also clears temporary assistance state.
 
-Computer Stop clears the request. Temporary assistance state may also be lost across a platform restart. Neither expiry nor state loss certifies that the browser task completed.
+  Returning to `agent` never proves the user completed login, OAuth, or 2FA—always re-observe the page or ask the user.
+</Warning>
 
 ## Observe and resume safely
 
-Use a separate read after the human responds or your own bounded polling interval:
+Poll `assistance.get()` on a bounded interval (never a tight loop):
 
 ```js
 const current = await computer.assistance.get();
 if (!current.ok) {
-  console.error(current.error.code, current.retry, current.resource_id);
-  process.exit(1);
+  throw new Error(`${current.error.code} (${current.retry})`);
 }
 if (current.result.state !== "agent") {
-  console.log("Human handoff is still active; keep conflicting work paused.");
+  console.log("Human handoff still active; keep conflicting work paused.");
 } else {
-  console.log("Re-observe the intended application before resuming.");
+  console.log("Control returned to agent; re-observe the application before continuing.");
 }
 ```
 
-Use reasonable polling rather than a tight loop. Store the request ID you handed to the human; if a new request appears, do not treat it as a continuation of your old request.
+Save the `assistance_id` you sent to the human; if a different ID appears, do not assume it is the same handoff. Before automating again, verify the current URL, signed-in account, and page state with your own inside-Guest observation tool—Deepest does not expose public screenshot, DOM, or CDP APIs.
 
-Before continuing, check the current URL or application state through your own supported observation method, identify the intended account/project, and verify the requested action. A human may have navigated, changed a form, selected a different account, or decided not to continue. Reuse the same verified context; do not replay clicks against stale coordinates or an old DOM.
+## Human-session boundaries (Console vs. custom UI)
 
-Human assistance provides coordination state, not page contents. Deepest does not expose public screenshot, DOM, or CDP operations. Re-observe with your own supported tools inside the Computer or request confirmation from the human.
+In standard workflows, the [Deepest Console](https://deepest.dev) connects the user's **Take control**, **Extend**, and **Return to agent** actions to `computer(id).assistance.begin`, `touch`, and `complete` under the user's live Human session.
 
-## Integrating a Human UI
+If you build a custom authenticated Human UI using `@deepest/sdk` (`getSessionToken`), invoke `begin({ assistance_id })`, `touch({ assistance_id })`, and `complete({ assistance_id })` **only** in response to real human UI actions—never from an Agent Key, automated script, or synthetic keepalive timer. On an `UNKNOWN` write, call `assistance.get()` first rather than repeating `begin` or `complete` blindly.
 
-Most users should use the Console. A custom authorized Human UI uses the SDK with a current Human session token provider:
+## Lifecycle, security, and recovery
 
-```js
-const human = new Deepest({
-  baseUrl: controlApiUrl,
-  getSessionToken: async () => (await clerk.session?.getToken()) ?? null,
-});
-const target = human.computer(computerId);
-const input = { assistance_id: assistanceId };
+Closing a Viewer tab does not Stop the Computer or end an assistance request—Chromium and the Computer continue consuming Memory and shared CPU until explicitly stopped. The `assistance_id` locates context only; the Console still enforces Account sign-in, and runtime Viewer URLs cannot authenticate control API calls.
 
-// Call only in response to the corresponding real human interaction.
-const begun = await target.assistance.begin(input);
-if (!begun.ok) throw new Error(begun.error.code + " / " + begun.retry);
-```
-
-The same `input` is used with `target.assistance.touch(input)` for a real activity/renewal event and `target.assistance.complete(input)` for explicit handback. Do not execute all three sequentially just because they appear in a guide. Each has its own human event and current-state prerequisite.
-
-If a response is lost, call `assistance.get()` before another write. Confirm the request ID and state rather than issuing another begin/complete blindly.
-
-## Lifecycle, security, and failure
-
-Closing a Viewer does not stop the Computer and is not a reliable completion signal. A live desktop, browser, and Agent continue to consume the Computer's memory and shared CPU during the wait. Save work before Stop and create a fresh request if a later running session needs human help.
-
-The assistance ID locates context; it is not authorization. The Dashboard still checks the human's Account. Runtime Viewer credentials have narrower desktop scope and cannot be used as Account API credentials.
-
-| Problem | Recovery |
+| Symptom | Recovery |
 | --- | --- |
-| Human sees a login page | Sign in to the intended Account and follow the preserved deep link |
-| `NOT_FOUND` or ended request | Query current assistance; do not reuse an expired/mismatched ID |
-| `UNAUTHORIZED` on begin/touch/complete | Use a current Human session; an Agent Key cannot substitute |
-| Human timed out while elsewhere | Re-observe the state; request help again if needed |
-| Desktop failed to open | Diagnose [Desktop](/desktop/overview); requesting another handoff cannot fix a stopped machine |
-| `UNKNOWN` after a human write | Read current state before retrying |
-| `agent` but task is unfinished | Ask the human what happened or inspect the app; do not infer completion from the state |
+| Human sees login screen | Sign in to the owning Account; the deep link returns to the assistance view |
+| `NOT_FOUND` or ended request | Call `assistance.get()`; do not reuse an expired or mismatched `assistance_id` |
+| `UNAUTHORIZED` on `begin` / `touch` / `complete` | Requires a live Human session; an Agent API Key cannot invoke these endpoints |
+| Handback occurred while user stepped away | Re-observe the page and send a new `assistance.request()` if still needed |
+| Desktop failed to open | Check [Desktop overview](/desktop/overview) and verify the Computer is `running` |
+| `UNKNOWN` after a human action | Call `assistance.get()` before retrying |
+| State is `agent` but task is incomplete | Inspect the actual application state or confirm with the human |
 
-For exact operation schemas, see the Assistance section of the [API reference](/api-reference). The normal non-handoff workflow is [Desktop](/desktop/overview).
+For exact schemas, see Desktop & Assistance in the [API Reference](/api-reference). For ordinary visual access, see [Desktop overview](/desktop/overview).

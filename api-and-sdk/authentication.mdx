@@ -19,7 +19,7 @@ Passing authentication checks identity only—every operation still verifies res
 
 ### Human-only operations
 
-Only a current Human session (used directly in the [Deepest Console](https://deepest.dev) or via an authorized Human-session client) can invoke these operations:
+Only a current Human session (used directly in the [Deepest Console](https://console.deepest.dev) or via an authorized Human-session client) can invoke these operations:
 
 - `agentKeys.list`, `agentKeys.create`, `agentKeys.revoke`
 - `invites.redeem`
@@ -50,11 +50,11 @@ An Agent can call `assistance.request()` and `assistance.get()`, and must never 
   </Tab>
 
   <Tab title="Raw HTTP">
-    Send JSON requests to your control API origin (`https://deepest.dev` by default) with a Bearer token and redirect checks disabled:
+    Send JSON requests to your control API origin (`https://console.deepest.dev` by default) with a Bearer token and redirect checks disabled:
 
     ```http
     GET /v1/resources HTTP/1.1
-    Host: deepest.dev
+    Host: console.deepest.dev
     Authorization: Bearer <AGENT_API_KEY>
     Accept: application/json
     ```
@@ -87,7 +87,7 @@ An Agent can call `assistance.request()` and `assistance.get()`, and must never 
 ## Keep control and runtime credentials separate
 
 <Warning>
-  **Control vs. Runtime origins:** Control credentials (Agent API Keys and Human session tokens) belong strictly on the control origin (`https://deepest.dev` or your configured control host). Never attach `Authorization` headers or control cookies to Preview, Share, or Viewer runtime URLs, and never follow redirects on authenticated control requests—the SDK sets `redirect: "error"` and `credentials: "omit"` by default.
+  **Control vs. Runtime origins:** Control credentials (Agent API Keys and Human session tokens) belong strictly on the control origin (`https://console.deepest.dev` or your configured control host). Never attach `Authorization` headers or control cookies to Preview, Share, or Viewer runtime URLs, and never follow redirects on authenticated control requests—the SDK sets `redirect: "error"` and `credentials: "omit"` by default.
 </Warning>
 
 ## Diagnose authentication failures

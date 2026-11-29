@@ -7,8 +7,8 @@
   },
   "servers": [
     {
-      "url": "https://deepest.dev",
-      "description": "Deepest control API origin (or your deployment's configured control origin)"
+      "url": "https://console.deepest.dev",
+      "description": "Hosted Deepest Control API (use your configured control origin for custom deployments)"
     }
   ],
   "tags": [

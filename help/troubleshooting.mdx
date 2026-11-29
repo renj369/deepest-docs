@@ -17,7 +17,7 @@ Start by checking the exact Machine ID, current Account entitlement, and the fai
 | --- | --- | --- |
 | Signed in but cannot create (`ENTITLEMENT_REQUIRED`) | `resources.get()` entitlement status, Memory, and Storage | Redeem an Invite in the Console; Beta has no Free plan and signing in grants no compute |
 | Invite fails (`INVITE_UNAVAILABLE`, `RATE_LIMITED`, `RESOURCE_CONFLICT`) | Code accuracy (`XXXX-XXXX`), active entitlement, or HTTP 429 wait timer | See [Access and retention](/account/access-and-retention); wait `retry_after_seconds` on `RATE_LIMITED` |
-| Agent Key gets `401 UNAUTHORIZED` | Control API URL (`https://deepest.dev` default), key revocation, and Human-only endpoints | Test `resources.get()`; use a Human session in the Console for `agentKeys.*`, `invites.redeem`, and `assistance.begin/touch/complete` |
+| Agent Key gets `401 UNAUTHORIZED` | Control API URL (`https://console.deepest.dev` default), key revocation, and Human-only endpoints | Test `resources.get()`; use a Human session in the Console for `agentKeys.*`, `invites.redeem`, and `assistance.begin/touch/complete` |
 | Human session check fails (`AUTH_UNAVAILABLE`) | Transient identity-provider check (`retry: "safe"`) | Retry safely after recovery; do not replace Machines |
 
 Signing out of the Console does not revoke Agent API Keys, and runtime links (Preview, Share, Viewer) cannot authenticate control API requests.

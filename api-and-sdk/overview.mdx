@@ -29,12 +29,12 @@ keywords: ["Deepest API", "Public API V1", "TypeScript SDK", "OpenAPI", "Agent A
 
 ## Control API base URL
 
-The default Deepest control origin is `https://deepest.dev` (or your deployment's configured control origin). Pass the origin alone to the SDK—operation paths already include `/v1`. Never use a Preview, Share, or Desktop Viewer runtime URL as an API base.
+The default Deepest control origin is `https://console.deepest.dev` (or your deployment's configured control origin). Pass the origin alone to the SDK—operation paths already include `/v1`. Never use a Preview, Share, or Desktop Viewer runtime URL as an API base.
 
 Every control origin serves its machine-readable OpenAPI 3.0.3 contract at `GET /openapi.json`:
 
 ```sh
-curl --fail --show-error --silent "${DEEPEST_API_URL:-https://deepest.dev}/openapi.json"
+curl --fail --show-error --silent "${DEEPEST_API_URL:-https://console.deepest.dev}/openapi.json"
 ```
 
 ## Read the operation result

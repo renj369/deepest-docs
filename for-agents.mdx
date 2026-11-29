@@ -25,7 +25,7 @@ An Agent or automation script operates Deepest through Public API V1 or the `@de
     ```
   </Step>
   <Step title="Set trusted caller environment variables">
-    Pass `DEEPEST_API_URL` (your control API origin, e.g. `https://deepest.dev`, without `/v1`) and `DEEPEST_API_KEY` from the caller's environment. Never use a Preview, Share, or Viewer runtime URL as `baseUrl`.
+    Pass `DEEPEST_API_URL` (your control API origin, e.g. `https://console.deepest.dev`, without `/v1`) and `DEEPEST_API_KEY` from the caller's environment. `https://deepest.dev` is the public website, not the Control API—always send Agent API Keys only to your configured control origin (`https://console.deepest.dev` for hosted Deepest), and never use a Preview, Share, or Viewer runtime URL as `baseUrl`.
   </Step>
 </Steps>
 

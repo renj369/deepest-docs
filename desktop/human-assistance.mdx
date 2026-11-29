@@ -100,7 +100,7 @@ Save the `assistance_id` you sent to the human; if a different ID appears, do no
 
 ## Human-session boundaries (Console vs. custom UI)
 
-In standard workflows, the [Deepest Console](https://deepest.dev) connects the user's **Take control**, **Extend**, and **Return to agent** actions to `computer(id).assistance.begin`, `touch`, and `complete` under the user's live Human session.
+In standard workflows, the [Deepest Console](https://console.deepest.dev) connects the user's **Take control**, **Extend**, and **Return to agent** actions to `computer(id).assistance.begin`, `touch`, and `complete` under the user's live Human session.
 
 If you build a custom authenticated Human UI using `@deepest/sdk` (`getSessionToken`), invoke `begin({ assistance_id })`, `touch({ assistance_id })`, and `complete({ assistance_id })` **only** in response to real human UI actions—never from an Agent Key, automated script, or synthetic keepalive timer. On an `UNKNOWN` write, call `assistance.get()` first rather than repeating `begin` or `complete` blindly.
 

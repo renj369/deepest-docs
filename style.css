@@ -1,0 +1,20 @@
+/* Harmonize Mintlify footer container width, padding, and brand mark with the navbar and page layout. */
+footer#footer.advanced-footer > div {
+  max-width: 92rem;
+  padding-inline: 1rem;
+}
+
+@media (min-width: 1024px) {
+  footer#footer.advanced-footer > div {
+    padding-inline: 3rem;
+  }
+
+  footer#footer.advanced-footer > div > div:first-child > div:first-child {
+    min-width: 16rem;
+  }
+}
+
+footer#footer.advanced-footer img.nav-logo {
+  height: 1.75rem;
+  max-width: none;
+}

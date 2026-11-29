@@ -15,6 +15,7 @@ footer#footer.advanced-footer > div {
 }
 
 footer#footer.advanced-footer img.nav-logo {
+  width: auto;
   height: 1.75rem;
   max-width: none;
 }

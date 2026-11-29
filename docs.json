@@ -17,6 +17,14 @@
   "icons": {
     "library": "lucide"
   },
+  "fonts": {
+    "heading": {
+      "family": "Geist"
+    },
+    "body": {
+      "family": "Geist"
+    }
+  },
   "navbar": {
     "links": [
       {
